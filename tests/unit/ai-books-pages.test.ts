@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { advance, plan, specification } from "@/server/ai/agent/projects/author";
-import { compose } from "@/server/ai/agent/projects/layout";
-import { publish, wrong } from "@/server/ai/agent/projects/publish";
+import { checkingReport, compose } from "@/server/ai/agent/projects/layout";
+import { publish } from "@/server/ai/agent/projects/publish";
 
 const outline = (chapters: { title: string; skills: string[] }[]) => async () =>
   JSON.stringify({
@@ -48,8 +48,14 @@ describe("a book of questions the program writes", () => {
           for (const name of ["book.pdf", "report.pdf"]) writeFileSync(out + "/" + book.name + "-" + name, result.files[name]);
         }
         expect(result.faults).toEqual([]);
-        expect(result.fill.filter((f) => f.share < 0.6)).toEqual([]);
-        expect(wrong(result.book.spec, result)).toBe(0);
+        // A worked example is never split, and the practice heading takes its first question with it, so a page may
+        // end a little under six tenths full.
+        expect(result.fill.filter((f) => f.share < 0.55)).toEqual([]);
+        console.log(book.name, "pages", result.pages, "of", result.book.spec.pages, "questions", result.book.spec.questions, "asked", result.book.asked, "fill", result.fill.map((f) => f.share.toFixed(2)).join(" "), "press", result.press.map((f) => f.share.toFixed(2)).join(" "));
+        // Never padded: at most one page over, and where the types run out, fewer pages and a report that says so.
+        // Nor cut: what was ordered, or one of every type there is.
+        expect(result.book.spec.questions).toBeGreaterThanOrEqual(draft.spec.questions);
+        if (Math.abs(result.pages - result.book.spec.pages) > 1) expect(JSON.stringify(checkingReport(result.book, result))).toContain(String(result.pages));
         expect(result.proved).toBe(result.checked);
       },
       600_000,

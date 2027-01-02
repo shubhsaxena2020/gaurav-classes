@@ -49,9 +49,10 @@ export async function printBook(
     H = (size === "A4" ? 297 : 210) * mm,
     bleed = print ? 3 * mm : 0;
   const pt = size === "A4" ? 11.5 : 10.8,
-    binding = print ? 12 : 0,
+    // The copy for the press moves the text away from the spine without narrowing it, so its pages break the same.
+    binding = print ? 12 : 6,
     inner = (size === "A4" ? 52 : 38) + binding,
-    outer = size === "A4" ? 44 : 32,
+    outer = (size === "A4" ? 44 : 32) + 12 - binding,
     top = size === "A4" ? 64 : 52,
     bottom = H - (size === "A4" ? 56 : 44);
   const room = W - inner - outer,
@@ -176,6 +177,17 @@ export async function printBook(
         }
         put(chain);
       }
+      // Questions that are kept together only to avoid a lone one may still stand in the two columns side by side.
+      if (cols === 2 && here.length === 1) {
+        const units: Piece[][] = [];
+        const unit: Piece[] = [];
+        for (const piece of here[0]) {
+          unit.push(piece);
+          if (piece.block) units.push(unit.splice(0));
+        }
+        if (unit.length) units.push(unit);
+        here = units;
+      }
       if (cols === 2 && here.length > 1) {
         // The last page of a two-column run: both columns end at about the same height.
         const count = here.reduce((a, c) => a + c.length, 0);
@@ -276,7 +288,8 @@ export async function printBook(
     sheet.items.push({ piece: heading, x: left(sheets.length - 1), y: top });
     let y = top + heading.h;
     for (let i = 0; i < pieces.length; i++) {
-      const need = pieces[i].h + pieces[i].gap + (pieces[i].keep ? (pieces[i + 1]?.h ?? 0) + 1 : 0);
+      let need = pieces[i].h + pieces[i].gap;
+      for (let j = i; pieces[j].keep && j + 1 < pieces.length; j++) need += pieces[j + 1].h + pieces[j + 1].gap + 1;
       if (y + need > bottom) {
         sheet = { section, items: [] };
         sheets.push(sheet);
@@ -289,7 +302,8 @@ export async function printBook(
   }
 
   function howTo(): Piece[] {
-    const steps = compile(style, { t: "list", mark: "num", items: w.steps }, room);
+    // The instructions and the key to the level marks are read together.
+    const steps = compile(style, { t: "list", mark: "num", items: w.steps }, room).map((p): Piece => ({ ...p, keep: true }));
     const title: Piece = {
       h: pt * 2.4,
       gap: 14,
@@ -356,6 +370,12 @@ export async function printBook(
   const end = sheets.findLast((s) => !s.custom);
   if (end?.low !== undefined && ["body", "key", "summary"].includes(end.section.kind) && bottom - end.low > (bottom - top) * 0.4)
     end.notes = { y: end.low + 18, h: bottom - end.low - 18 };
+  // A printer folds sheets of four pages: the press copy is filled up with ruled pages before the back cover.
+  if (print) {
+    const back = sheets.findIndex((s) => s.section.kind === "back");
+    const blank = (): Sheet => ({ section: { kind: "summary", title: book.plan.title }, items: [], notes: { y: top, h: bottom - top } });
+    while (back >= 0 && sheets.length % 4) sheets.splice(sheets.findIndex((s) => s.section.kind === "back"), 0, blank());
+  }
   const plain = (s: Sheet) => !["cover", "back"].includes(s.section.kind);
   for (const [i, sheet] of sheets.entries()) {
     const width = W + 2 * bleed,

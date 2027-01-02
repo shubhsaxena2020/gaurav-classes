@@ -21,6 +21,8 @@ const downloads: Record<string, string> = {
   "revision.pdf": "Revision sheet",
   "report.pdf": "Checking report",
   "book.docx": "Word",
+  "solutions.docx": "Solutions (Word)",
+  "solutions.epub": "Solutions (EPUB)",
   "book.epub": "EPUB",
 };
 

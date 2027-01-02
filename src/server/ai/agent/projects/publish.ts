@@ -1,7 +1,28 @@
-import { Document, HeadingLevel, ImageRun, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  Footer,
+  Header,
+  HeadingLevel,
+  ImageRun,
+  Packer,
+  PageNumber,
+  Paragraph,
+  ShadingType,
+  Tab,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+  type ISectionOptions,
+} from "docx";
 import { strToU8, unzipSync, zipSync } from "fflate";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import sharp from "sharp";
-import { generate, type Book } from "./author";
+import { generate, types, type Book } from "./author";
 import type { Face } from "./covers";
 import { drawFigure, type Figure } from "./figures";
 import { Ink } from "./ink";
@@ -12,67 +33,42 @@ import { theme } from "./themes";
 
 const xml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const LETTERS = "ABCD";
-const choices = (list: string[]) => list.map((o, i) => "(" + LETTERS[i] + ") " + o);
+const choices = (list: string[]) => list.map((o, i) => "(" + LETTERS[i] + ") " + typeset(o));
 const WIDTH = 330;
+const font = (weight: string) => readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-" + weight + ".ttf"));
+
+/** Figures of blocks, including those inside a worked example or a solution. */
+const drawings = (b: Block): Figure[] => (b.t === "figure" ? [b.figure] : b.t === "example" || b.t === "solution" ? (b.figures ?? []) : []);
+type Art = Map<Figure, { svg: string; h: number }>;
 
 /** Figures for the reflowable editions: the same drawing as the page, as a picture of its own. */
 function pictures(book: Book, sections: Section[]) {
   const scratch = new Ink({ title: "figures", author: "figures" });
   scratch.d.addPage();
   const t = theme(book.spec);
-  const out = new Map<Figure, { svg: string; h: number }>();
+  const out: Art = new Map();
   for (const s of sections)
-    for (const b of s.groups?.flatMap((g) => g.blocks) ?? [])
-      if (b.t === "figure") {
-        scratch.record();
-        const h = drawFigure(scratch, b.figure, 6, 6, WIDTH, t) + 12;
-        out.set(b.figure, { svg: scratch.take(WIDTH + 12, h), h });
-      }
+    for (const figure of s.groups?.flatMap((g) => g.blocks.flatMap(drawings)) ?? []) {
+      // A table is written as a table.
+      if (figure.type === "table") continue;
+      scratch.record();
+      const h = drawFigure(scratch, figure, 6, 6, WIDTH, t) + 12;
+      out.set(figure, { svg: scratch.take(WIDTH + 12, h), h });
+    }
   scratch.d.end();
   return out;
 }
 
-/** One block as lines of plain text, each marked when it should stand out. */
-function flat(block: Block, book: Book): { text: string; bold?: boolean; heading?: boolean }[] {
-  const w = words(book.spec.hindi);
-  const line = (text: string, bold = false) => ({ text: typeset(text), bold });
-  switch (block.t) {
-    case "chapter":
-      return [line(w.learn, true), ...block.learn.map((s) => line("• " + s))];
-    case "passage":
-      return [line(block.label, true), line(block.text)];
-    case "topic":
-      return [{ ...line(block.n + "  " + block.text, true), heading: true }];
-    case "head":
-      return [{ ...line(block.text, true), heading: true }];
-    case "p":
-      return [line(block.text)];
-    case "list":
-      return block.items.map((s, i) => line((block.mark === "num" ? i + 1 + ". " : "• ") + s));
-    case "box":
-      return [line(block.label, true), ...block.lines.map((s) => line(s))];
-    case "example":
-      return [
-        line(block.label + " · " + w.levels[block.level - 1], true),
-        line(block.question, true),
-        ...choices(block.options).map((s) => line(s)),
-        ...block.steps.map((s, i) => line(i + 1 + ". " + s)),
-        line(block.answer, true),
-      ];
-    case "level":
-      return [line(block.label, true)];
-    case "mcq":
-      return [line(block.n + ". " + block.question), ...choices(block.options).map((s) => line(s))];
-    case "solution":
-      return [line(block.n + ". " + block.answer, true), line(block.text)];
-    default:
-      return [];
-  }
-}
+/** One reflowable edition: what it is called and which sections it holds. */
+type Edition = { title: string; sections: Section[]; cover: Buffer; front: string[]; how: boolean };
+const sized = (n: number) => (n <= 11 ? 4 : n <= 28 ? 2 : 1);
+const columns = (options: string[]) => sized(Math.max(...options.map((o) => o.length)));
 
-function epub(book: Book, sections: Section[], face: Face, art: Map<Figure, { svg: string; h: number }>, honest: string) {
+/* ---------- EPUB ---------- */
+
+function epub(book: Book, edition: Edition, face: Face, art: Art) {
   const lang = book.spec.hindi ? "hi" : "en",
-    title = xml(book.plan.title),
+    title = xml(edition.title),
     w = words(book.spec.hindi);
   const header = '<?xml version="1.0" encoding="utf-8"?>';
   const html = (body: string) =>
@@ -87,38 +83,78 @@ function epub(book: Book, sections: Section[], face: Face, art: Map<Figure, { sv
         "</body></html>",
     );
   const images: Record<string, Uint8Array> = {};
-  const para = (s: { text: string; bold?: boolean; heading?: boolean }) => {
-    const inner = xml(s.text).replaceAll("\n", "<br/>");
-    return s.heading ? "<h2>" + inner + "</h2>" : "<p>" + (s.bold ? "<strong>" + inner + "</strong>" : inner) + "</p>";
+  const p = (text: string, as = "") => "<p" + (as ? ' class="' + as + '"' : "") + ">" + xml(typeset(text)).replaceAll("\n", "<br/>") + "</p>";
+  const table = (head: string[], rows: string[][]) =>
+    "<table>" +
+    (head.length ? "<thead><tr>" + head.map((c) => "<th>" + xml(typeset(c)) + "</th>").join("") + "</tr></thead>" : "") +
+    "<tbody>" +
+    rows.map((r) => "<tr>" + r.map((c) => "<td>" + xml(typeset(c)) + "</td>").join("") + "</tr>").join("") +
+    "</tbody></table>";
+  const figure = (f: Figure) => {
+    if (f.type === "table") return table(f.head, f.rows);
+    const name = "f" + Object.keys(images).length + ".svg";
+    images[name] = strToU8(art.get(f)!.svg);
+    return '<p class="figure"><img src="' + name + '" alt="Diagram"/></p>';
   };
-  const body = (b: Block) => {
-    if (b.t === "figure") {
-      const name = "f" + Object.keys(images).length + ".svg";
-      images[name] = strToU8(art.get(b.figure)!.svg);
-      return '<p class="figure"><img src="' + name + '" alt="Diagram"/></p>';
+  const list = (options: string[]) =>
+    '<ul class="options c' + columns(options) + '">' + choices(options).map((o) => "<li>" + xml(o) + "</li>").join("") + "</ul>";
+  const box = (as: string, inner: string) => '<div class="' + as + '">' + inner + "</div>";
+  const body = (b: Block): string => {
+    switch (b.t) {
+      case "chapter":
+        return p(w.learn, "label") + "<ul>" + b.learn.map((x) => "<li>" + xml(x) + "</li>").join("") + "</ul>";
+      case "passage":
+        return box("passage", p(b.label, "label") + p(b.text));
+      case "topic":
+        return "<h2>" + xml(b.n + "  " + b.text) + "</h2>";
+      case "head":
+        return "<h2>" + xml(b.text) + "</h2>";
+      case "p":
+        return p(b.text);
+      case "list":
+        return (b.mark === "num" ? "<ol>" : "<ul>") + b.items.map((x) => "<li>" + xml(typeset(x)) + "</li>").join("") + (b.mark === "num" ? "</ol>" : "</ul>");
+      case "box":
+        return box("box " + b.tone, p(b.label, "label") + b.lines.map((x) => p(x)).join(""));
+      case "example":
+        return box(
+          "example",
+          p(b.label + " · " + w.levels[b.level - 1], "label") +
+            (b.rule ? p(b.rule, "rule") : "") +
+            p(b.question, "q") +
+            list(b.options) +
+            "<ol>" + b.steps.map((x) => "<li>" + xml(typeset(x)) + "</li>").join("") + "</ol>" +
+            (b.figures ?? []).map(figure).join("") +
+            p(b.answer, "label"),
+        );
+      case "figure":
+        return figure(b.figure);
+      case "level":
+        return p(b.label, "level");
+      case "mcq":
+        return box("mcq", p(b.n + ". " + b.question) + list(b.options));
+      case "grid": {
+        const rows: string[][] = [];
+        for (let i = 0; i < b.entries.length; i += 5) rows.push(Array.from({ length: 5 }, (_, j) => (b.entries[i + j] ? b.entries[i + j][0] + ". " + b.entries[i + j][1] : "")));
+        return table([], rows);
+      }
+      case "solution":
+        return box("solution", p(b.n + ". " + b.answer, "label") + p(b.text) + (b.figures ?? []).map(figure).join(""));
     }
-    if (b.t === "grid") return "<p>" + b.entries.map(([n, l]) => n + " " + l).join(" · ") + "</p>";
-    const inner = flat(b, book).map(para).join("");
-    return ["box", "example", "mcq"].includes(b.t) ? '<div class="' + b.t + '">' + inner + "</div>" : inner;
   };
-  const chapters = sections
-    .filter((s) => s.groups || s.kind === "cover")
-    .map((s, i) => {
-      const name = s.kind === "cover" ? book.plan.title : s.title;
-      const content =
-        s.kind === "cover"
-          ? "<p><strong>" + xml(face.centre) + "</strong></p><p>" + xml(book.plan.subtitle) + "</p>" +
-            (book.spec.kind === "mock" ? "" : "<ol>" + w.steps.map((x) => "<li>" + xml(x) + "</li>").join("") + "</ol>") +
-            "<p>" + xml(honest) + "</p>"
-          : s.groups!.flatMap((g) => g.blocks.map(body)).join("");
-      return { id: "p" + i, name: xml(name), content };
-    });
+  const how = edition.how ? "<h2>" + xml(w.how) + "</h2><ol>" + w.steps.map((x) => "<li>" + xml(x) + "</li>").join("") + "</ol>" : "";
+  const chapters = [
+    { name: edition.sections.some((x) => x.title === edition.title && x.groups) ? (book.spec.hindi ? "मुखपृष्ठ" : "Cover") : xml(edition.title), content: '<p class="cover"><img src="cover.png" alt="' + title + '"/></p>' + edition.front.map((x) => p(x)).join("") + how },
+    ...edition.sections.filter((s) => s.groups).map((s) => ({ name: xml(s.title), content: "<h1>" + xml(s.title) + "</h1>" + s.groups!.flatMap((g) => g.blocks.map(body)).join("") })),
+  ].map((c, i) => ({ ...c, id: "p" + i }));
   const manifest =
     chapters.map((c) => '<item id="' + c.id + '" href="' + c.id + '.xhtml" media-type="application/xhtml+xml"/>').join("") +
     Object.keys(images)
       .map((n) => '<item id="' + n.replace(".", "-") + '" href="' + n + '" media-type="image/svg+xml"/>')
       .join("") +
+    '<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>' +
+    '<item id="regular" href="Hind-Regular.ttf" media-type="font/ttf"/><item id="semibold" href="Hind-SemiBold.ttf" media-type="font/ttf"/>' +
     '<item id="css" href="book.css" media-type="text/css"/>';
+  const colour = theme(book.spec);
   const files = zipSync({
     mimetype: [strToU8("application/epub+zip"), { level: 0 }],
     "META-INF/container.xml": strToU8(
@@ -130,77 +166,269 @@ function epub(book: Book, sections: Section[], face: Face, art: Map<Figure, { sv
         `<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">urn:uuid:${crypto.randomUUID()}</dc:identifier><dc:title>${title}</dc:title><dc:creator>${xml(face.centre)}</dc:creator><dc:language>${lang}</dc:language><meta property="dcterms:modified">${new Date().toISOString().split(".")[0]}Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${manifest}</manifest><spine>${chapters.map((c) => '<itemref idref="' + c.id + '"/>').join("")}</spine></package>`,
     ),
     "book.css": strToU8(
-      "body{line-height:1.5}.box,.example{border-left:4px solid #556;padding:0 .8em;margin:1em 0;background:#f3f4f8}.mcq{margin:1em 0}.mcq p{margin:.2em 0}.figure img{max-width:100%}",
+      '@font-face{font-family:Hind;src:url("Hind-Regular.ttf")}@font-face{font-family:Hind;font-weight:bold;src:url("Hind-SemiBold.ttf")}' +
+        "body{font-family:Hind,sans-serif;line-height:1.5}h1,h2{color:" + colour.ink + ";line-height:1.25}h1{border-bottom:3px solid " + colour.accent + "}" +
+        ".box,.example,.passage{border-left:4px solid " + colour.ink + ";padding:.2em .8em;margin:1em 0;background:" + colour.tint + "}.trap{border-color:#A3322B;background:#FCEDEB}" +
+        ".label,.q{font-weight:bold}.level{font-weight:bold;background:" + colour.tint + ";padding:.1em .6em}.mcq,.solution{margin:1em 0;page-break-inside:avoid}.mcq p{margin:.2em 0}" +
+        ".options{list-style:none;padding:0 0 0 1em;overflow:hidden}.options li{float:left;width:100%}.options.c2 li{width:50%}.options.c4 li{width:25%}" +
+        "table{border-collapse:collapse;margin:.8em auto}th,td{border:1px solid #9AA6B8;padding:.2em .7em}th{background:" + colour.tint + "}.figure img,.cover img{max-width:100%}.figure,.cover{text-align:center}",
     ),
     "nav.xhtml": html(
-      '<nav epub:type="toc"><h1>' +
-        title +
-        "</h1><ol>" +
-        chapters.map((c) => '<li><a href="' + c.id + '.xhtml">' + c.name + "</a></li>").join("") +
-        "</ol></nav>",
+      '<nav epub:type="toc"><h1>' + xml(w.contents) + "</h1><ol>" + chapters.map((c) => '<li><a href="' + c.id + '.xhtml">' + c.name + "</a></li>").join("") + "</ol></nav>",
     ),
+    "cover.png": new Uint8Array(edition.cover),
+    "Hind-Regular.ttf": new Uint8Array(font("Regular")),
+    "Hind-SemiBold.ttf": new Uint8Array(font("SemiBold")),
     ...images,
-    ...Object.fromEntries(chapters.map((c) => [c.id + ".xhtml", html("<h1>" + c.name + "</h1>" + c.content)])),
+    ...Object.fromEntries(chapters.map((c) => [c.id + ".xhtml", html(c.content)])),
   });
   if (!unzipSync(files)["book.opf"]) throw Error("Invalid EPUB");
   return Buffer.from(files);
 }
 
-async function word(book: Book, sections: Section[], face: Face, art: Map<Figure, { svg: string; h: number }>, honest: string) {
-  const w = words(book.spec.hindi);
-  const para = (s: { text: string; bold?: boolean; heading?: boolean }) =>
+/* ---------- Word ---------- */
+
+const hex = (colour: string) => colour.replace("#", "");
+
+async function word(book: Book, edition: Edition, face: Face, art: Art) {
+  const w = words(book.spec.hindi),
+    t = theme(book.spec),
+    a4 = book.spec.size === "A4";
+  const page = { width: a4 ? 11906 : 8391, height: a4 ? 16838 : 11906 },
+    margin = a4 ? 1020 : 794,
+    width = page.width - 2 * margin,
+    size = a4 ? 23 : 21;
+  // Word measures pictures in pixels of 15 twentieths of a point.
+  const pixels = Math.floor(width / 15);
+  type Look = { bold?: boolean; color?: string; small?: boolean };
+  type Keep = { keepNext?: boolean; indent?: number; hanging?: number; tabs?: number[]; after?: number; before?: number; center?: boolean };
+  const p = (text: string, look: Look = {}, keep: Keep = {}) =>
     new Paragraph({
-      spacing: { after: s.heading ? 160 : 100 },
-      ...(s.heading ? { heading: HeadingLevel.HEADING_2 } : {}),
-      children: s.text.split("\n").map((text, j) => new TextRun({ text, break: j ? 1 : 0, bold: s.bold, size: 23 })),
+      keepNext: keep.keepNext,
+      keepLines: true,
+      spacing: { after: keep.after ?? 100, before: keep.before ?? 0 },
+      ...(keep.indent ? { indent: { left: keep.indent, ...(keep.hanging ? { hanging: keep.hanging } : {}) } } : {}),
+      ...(keep.tabs ? { tabStops: keep.tabs.map((position) => ({ type: "left" as const, position })) } : {}),
+      ...(keep.center ? { alignment: AlignmentType.CENTER } : {}),
+      // typeset() folds white space, so it works between the tabs, never across them.
+      children: text.split("\n").map((line, i) => {
+        const parts = line.split("\t").map(typeset);
+        return new TextRun({ children: parts.flatMap((part, j) => (j ? [new Tab(), part] : [part])), break: i ? 1 : 0, bold: look.bold, color: look.color, size: look.small ? size - 2 : undefined });
+      }),
     });
-  const children: (Paragraph | Table)[] = [
-    new Paragraph({ text: book.plan.title, heading: HeadingLevel.TITLE }),
-    para({ text: book.plan.subtitle }),
-    para({ text: face.centre, bold: true }),
-    para({ text: honest }),
+  const heading = (text: string, level: 1 | 2, before = false) =>
+    new Paragraph({ text, heading: level === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2, keepNext: true, ...(before ? { pageBreakBefore: true } : {}) });
+  /** "n." or a bullet in the margin and the text beside it. */
+  const hung = (mark: string, text: string, look: Look = {}, keep: Keep = {}) =>
+    p(mark + "\t" + text, look, { indent: 400, hanging: 400, ...keep });
+  const options = (list: string[], indent: number, more: boolean) => {
+    const cols = columns(list),
+      cells = choices(list),
+      cell = Math.floor((width - indent - 200) / cols);
+    return Array.from({ length: Math.ceil(4 / cols) }, (_, row) =>
+      p(cells.slice(row * cols, (row + 1) * cols).join("\t"), {}, {
+        indent,
+        tabs: Array.from({ length: cols - 1 }, (_, i) => indent + cell * (i + 1)),
+        keepNext: more || (row + 1) * cols < 4,
+        after: 20,
+      }),
+    );
+  };
+  const edge = (color: string, sz = 4) => ({ style: BorderStyle.SINGLE, size: sz, color });
+  const none = { style: BorderStyle.NONE, size: 0, color: "auto" };
+  const gap = () => new Paragraph({ spacing: { after: 0 }, children: [] });
+  /** A tinted box is a table of one cell, which moves to the next page as a whole. */
+  const box = (fill: string, rail: string, children: (Paragraph | Table)[]) => [
+    new Table({
+      width: { size: width, type: WidthType.DXA },
+      columnWidths: [width],
+      borders: { top: none, bottom: none, right: none, left: edge(rail, 24), insideHorizontal: none, insideVertical: none },
+      rows: [
+        new TableRow({
+          cantSplit: true,
+          children: [new TableCell({ width: { size: width, type: WidthType.DXA }, shading: { fill, type: ShadingType.CLEAR, color: "auto" }, margins: { top: 100, bottom: 60, left: 160, right: 120 }, children })],
+        }),
+      ],
+    }),
+    gap(),
   ];
-  for (const section of sections.filter((s) => s.groups)) {
-    children.push(new Paragraph({ text: section.title, heading: HeadingLevel.HEADING_1, pageBreakBefore: true }));
-    for (const b of section.groups!.flatMap((g) => g.blocks)) {
-      if (b.t === "figure") {
-        const { svg, h } = art.get(b.figure)!;
-        children.push(
-          new Paragraph({
-            children: [
-              new ImageRun({
-                type: "png",
-                data: await sharp(Buffer.from(svg), { density: 220 }).png().toBuffer(),
-                transformation: { width: 420, height: Math.round((420 * h) / (WIDTH + 12)) },
-              }),
-            ],
-          }),
-        );
-      } else if (b.t === "grid") {
-        const rows: [number, string][][] = [];
-        for (let i = 0; i < b.entries.length; i += 10) rows.push(b.entries.slice(i, i + 10));
-        children.push(
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: rows.map(
-              (row) =>
-                new TableRow({
-                  children: Array.from({ length: 10 }, (_, i) => {
-                    return new TableCell({ children: [para({ text: row[i] ? row[i][0] + ". " + row[i][1] : "" })] });
-                  }),
-                }),
-            ),
-          }),
-        );
-      } else children.push(...flat(b, book).map(para));
+  const grid = (head: string[], rows: string[][]) => {
+    const n = Math.max(head.length, ...rows.map((r) => r.length)),
+      cell = Math.floor((width - 320) / n);
+    const row = (values: string[], isHead: boolean) =>
+      new TableRow({
+        cantSplit: true,
+        tableHeader: isHead,
+        children: Array.from(
+          { length: n },
+          (_, i) =>
+            new TableCell({
+              width: { size: cell, type: WidthType.DXA },
+              ...(isHead ? { shading: { fill: hex(t.tint), type: ShadingType.CLEAR, color: "auto" } } : {}),
+              margins: { left: 80, right: 80 },
+              children: [p(values[i] ?? "", { bold: isHead, small: true }, { center: true, after: 0, keepNext: true })],
+            }),
+        ),
+      });
+    return new Table({
+      alignment: AlignmentType.CENTER,
+      width: { size: cell * n, type: WidthType.DXA },
+      columnWidths: Array.from({ length: n }, () => cell),
+      rows: [...(head.length ? [row(head, true)] : []), ...rows.map((r) => row(r, false))],
+    });
+  };
+  const image = (data: Buffer, w2: number, h: number) => new ImageRun({ type: "png", data, transformation: { width: w2, height: h } });
+  const figure = async (f: Figure): Promise<(Paragraph | Table)[]> => {
+    if (f.type === "table") return [grid(f.head, f.rows), gap()];
+    const { svg, h } = art.get(f)!;
+    const wide = Math.min(pixels - 60, 340);
+    return [
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 80 },
+        children: [image(await sharp(Buffer.from(svg), { density: 220 }).png().toBuffer(), wide, Math.round((wide * h) / (WIDTH + 12)))],
+      }),
+    ];
+  };
+  const tint = hex(t.tint),
+    ink = hex(t.ink);
+  /** `hold` keeps a block with the one after it, so the last one never stands alone on a page. */
+  const render = async (b: Block, hold = false): Promise<(Paragraph | Table)[]> => {
+    switch (b.t) {
+      case "chapter":
+        return [p(w.learn, { bold: true, color: ink }, { keepNext: true }), ...b.learn.map((x, i) => hung("•", x, {}, { keepNext: i < b.learn.length - 1 }))];
+      case "passage":
+        return box(tint, ink, [p(b.label, { bold: true }), p(b.text)]);
+      case "topic":
+        return [heading(b.n + "  " + b.text, 2)];
+      case "head":
+        return [heading(b.text, 2)];
+      case "p":
+        return [p(b.text)];
+      case "list":
+        return b.items.map((x, i) => hung(b.mark === "num" ? i + 1 + "." : "•", x));
+      case "box":
+        return box(b.tone === "trap" ? "FCEDEB" : tint, b.tone === "trap" ? "A3322B" : ink, [
+          p(b.label, { bold: true, color: ink }, { keepNext: true }),
+          ...b.lines.map((x) => p(x, {}, { after: 60 })),
+        ]);
+      case "example": {
+        const inside: (Paragraph | Table)[] = [
+          p(b.label + " · " + w.levels[b.level - 1], { bold: true, color: ink }, { keepNext: true }),
+          ...(b.rule ? [p(b.rule, { color: ink, small: true }, { keepNext: true })] : []),
+          p(b.question, { bold: true }, { keepNext: true }),
+          ...options(b.options, 240, true),
+          ...b.steps.map((x, i) => hung(i + 1 + ".", x, {}, { keepNext: true, after: 40 })),
+        ];
+        for (const f of b.figures ?? []) inside.push(...(await figure(f)));
+        inside.push(p(b.answer, { bold: true, color: ink }, { before: 60 }));
+        return box("F5F6FA", ink, inside);
+      }
+      case "figure":
+        return figure(b.figure);
+      case "level":
+        return [p(b.label, { bold: true, color: ink }, { keepNext: true, before: 120 })];
+      case "mcq":
+        return [hung(b.n + ".", b.question, {}, { keepNext: true, before: 160, after: 40 }), ...options(b.options, 400, !!b.keep)];
+      case "grid": {
+        const rows: string[][] = [];
+        for (let i = 0; i < b.entries.length; i += 5) rows.push(Array.from({ length: 5 }, (_, j) => (b.entries[i + j] ? b.entries[i + j][0] + ". " + b.entries[i + j][1] : "")));
+        return [grid([], rows), gap()];
+      }
+      case "solution": {
+        const out: (Paragraph | Table)[] = [
+          hung(b.n + ".", b.answer, { bold: true }, { keepNext: true, before: 120, after: 40 }),
+          p(b.text, {}, { indent: 400, keepNext: hold || !!b.figures?.length }),
+        ];
+        for (const f of b.figures ?? []) out.push(...(await figure(f)));
+        return out;
+      }
+    }
+  };
+
+  const meta = await sharp(edition.cover).metadata();
+  // A little short of the page, so that the paragraph holding it cannot push a blank page after it.
+  const coverHigh = Math.floor(page.height / 15) - 12,
+    coverWide = Math.floor((coverHigh * meta.width!) / meta.height!);
+  const listed = edition.sections.filter((s) => s.groups);
+  // A paper has no contents to fill a page of its own: its few front lines head the first page.
+  const short = listed.length < 2 && !edition.how;
+  const front: (Paragraph | Table)[] = short && listed[0]?.title === edition.title ? [] : [p(edition.title, { bold: true, color: ink }, { center: true, after: 200 })];
+  front.push(...edition.front.map((x) => p(x, { small: true }, { center: true })));
+  if (listed.length > 1 || edition.how) {
+    front.push(heading(w.contents, 2));
+    for (const s of listed) {
+      front.push(p(s.title, { bold: true }, { after: 40 }));
+      for (const b of s.groups!.flatMap((g) => g.blocks)) if (b.t === "topic") front.push(p(b.n + "  " + b.text, {}, { indent: 400, after: 20 }));
     }
   }
+  if (edition.how) front.push(heading(w.how, 2), ...w.steps.map((x, i) => hung(i + 1 + ".", x)));
+  /** The rules at the end stand two to a row, as they do in print. */
+  const pairs = (blocks: Extract<Block, { t: "box" }>[]) => {
+    const half = Math.floor(width / 2),
+      cell = (b?: Extract<Block, { t: "box" }>) =>
+        new TableCell({
+          width: { size: half, type: WidthType.DXA },
+          ...(b ? { shading: { fill: tint, type: ShadingType.CLEAR, color: "auto" } } : {}),
+          margins: { top: 80, bottom: 40, left: 120, right: 100 },
+          children: b ? [p(b.label, { bold: true, color: ink }, { keepNext: true, after: 40 }), ...b.lines.map((x) => p(x, { small: true }, { after: 20 }))] : [gap()],
+        });
+    const white = { style: BorderStyle.SINGLE, size: 36, color: "FFFFFF" };
+    return new Table({
+      width: { size: half * 2, type: WidthType.DXA },
+      columnWidths: [half, half],
+      borders: { top: white, bottom: white, left: white, right: white, insideHorizontal: white, insideVertical: white },
+      rows: Array.from({ length: Math.ceil(blocks.length / 2) }, (_, i) => new TableRow({ cantSplit: true, children: [cell(blocks[i * 2]), cell(blocks[i * 2 + 1])] })),
+    });
+  };
+  const body: (Paragraph | Table)[] = [];
+  for (const [i, section] of listed.entries()) {
+    const blocks = section.groups!.flatMap((g) => g.blocks);
+    // The first begins a page; a later chapter follows on, so that no page is left nearly empty.
+    body.push(heading(section.title, 1, i === 0 && !short));
+    const rules = blocks.filter((b) => b.t === "box");
+    if (section.kind === "summary" && rules.length === blocks.length) body.push(pairs(rules), gap());
+    else for (const [j, b] of blocks.entries()) body.push(...(await render(b, j === blocks.length - 2)));
+  }
+  const running = new Header({
+    children: [new Paragraph({ alignment: AlignmentType.RIGHT, border: { bottom: edge("C4CCD8") }, children: [new TextRun({ text: edition.title, size: size - 4, color: ink, bold: true })] })],
+  });
+  const number = new Footer({
+    children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: size - 2, color: ink })] })],
+  });
+  const sections: ISectionOptions[] = [
+    {
+      properties: { page: { size: page, margin: { top: 0, bottom: 0, left: 0, right: 0, header: 0, footer: 0 } } },
+      children: [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 0 }, children: [image(edition.cover, coverWide, coverHigh)] })],
+    },
+    {
+      properties: { page: { size: page, margin: { top: margin + 200, bottom: margin, left: margin, right: margin, header: 400, footer: 400 } } },
+      headers: { default: running },
+      footers: { default: number },
+      children: [...front, ...body],
+    },
+  ];
+  const family = { ascii: "Hind", cs: "Hind", eastAsia: "Hind", hAnsi: "Hind" };
   const bytes = await Packer.toBuffer(
-    new Document({ creator: face.centre, title: book.plan.title, sections: [{ children }] }),
+    new Document({
+      creator: face.centre,
+      title: edition.title,
+      fonts: [{ name: "Hind", data: font("Regular"), bold: font("SemiBold") }],
+      styles: {
+        default: {
+          document: { run: { font: family, size, language: { value: book.spec.hindi ? "hi-IN" : "en-IN", bidirectional: "hi-IN" } } },
+          heading1: { run: { font: family, size: size + 10, bold: true, color: ink }, paragraph: { spacing: { before: 240, after: 160 }, border: { bottom: edge(hex(t.accent), 18) } } },
+          heading2: { run: { font: family, size: size + 4, bold: true, color: ink }, paragraph: { spacing: { before: 200, after: 120 } } },
+        },
+      },
+      sections,
+    }),
   );
   if (!unzipSync(bytes)["word/document.xml"]) throw Error("Invalid Word file");
   return bytes;
 }
+
+/* ---------- Publishing ---------- */
 
 /** What is wrong with a printing: a page count off the order by more than one, and pages under 60% full. */
 export function wrong(spec: Book["spec"], printed: { pages: number; fill: { share: number }[] }) {
@@ -210,60 +438,55 @@ export function wrong(spec: Book["spec"], printed: { pages: number; fill: { shar
 }
 
 /**
- * Finds the number of examples and practice questions at which the book has the ordered length and no thin page.
- * Only questions the program writes can be added or taken away; a book of AI questions is printed as it is.
+ * Adds practice questions until the book is nearest its ordered length with no thin page. Only types the chapter
+ * teaches, one of each: where they run out the book is shorter than ordered, and says so. No question that was
+ * ordered is taken out to save paper.
  */
 export async function fitted(book: Book, face: Face): Promise<Book> {
-  const ours = book.parts.some((p) => p.skills?.length);
-  if (!ours || book.spec.kind === "mock") return book;
   const practice = book.parts.filter((p) => p.topic === undefined && p.skills?.length);
-  const resize = (extra: number, examples: number) => {
-    let left = extra;
+  if (!practice.length || book.spec.kind === "mock") return book;
+  const room = new Map(practice.map((p) => [p, types(p.skills!).length]));
+  const ordered = book.asked ?? book.spec.questions;
+  const now = practice.reduce((a, p) => a + p.count, 0),
+    most = practice.reduce((a, p) => a + room.get(p)!, 0),
+    others = book.spec.questions - now;
+  /** Only ever more than the book already has. */
+  const resize = (total: number) => {
     const counts = new Map(practice.map((p) => [p, p.count]));
-    for (let i = 0; left && practice.length && i < 400; i++) {
+    let left = total - now;
+    for (let i = 0; left && i < 2000; i++) {
       const p = practice[i % practice.length],
         next = counts.get(p)! + Math.sign(left);
-      if (next < 2) continue;
+      if (next > room.get(p)!) continue;
       counts.set(p, next);
       left -= Math.sign(left);
     }
-    const parts = book.parts.map((p) =>
-      !p.skills?.length ? p : p.topic === undefined ? { ...p, count: counts.get(p)! } : { ...p, count: examples },
-    );
-    const questions = parts.filter((p) => p.topic === undefined).reduce((a, p) => a + p.count, 0);
-    return generate({ ...book, spec: { ...book.spec, questions }, parts });
+    const parts = book.parts.map((p) => (counts.has(p) ? { ...p, count: counts.get(p)! } : p));
+    const questions = others + total;
+    return generate({ ...book, spec: { ...book.spec, questions }, parts, asked: questions === ordered ? undefined : ordered });
   };
-  const examples = book.parts.find((p) => p.topic !== undefined && p.skills?.length)?.count ?? 0;
-  const seen = new Set<string>();
-  let best: { book: Book; score: number; extra: number } | undefined,
-    extra = 0,
-    count = examples;
-  for (let attempt = 0; attempt < 24; attempt++) {
-    const next = resize(extra, count);
+  const print = async (next: Book) => {
     const { sections } = compose(next);
-    const printed = await printBook(next, sections, face);
-    // The copy for the press has a binding margin and so its own page breaks: both have to be right.
-    const press = await printBook(next, sections, face, { print: true });
-    seen.add(extra + ":" + count);
-    const score = wrong(book.spec, printed) + wrong(book.spec, press);
-    if (!best || score < best.score) best = { book: next, score, extra };
-    if (!score) break;
-    const short = book.spec.pages - printed.pages;
-    // Far from the ordered length: jump by the pages missing; near it: try the neighbours.
-    const tries: [number, number][] =
-      Math.abs(short) > 1
-        ? [[extra + short * 3, count], [extra + short * 2, count], [extra, count + Math.sign(short)], [extra + short, count]]
-        : [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].flatMap((d): [number, number][] => [[best!.extra + d, examples], [best!.extra + d, examples + 1]]);
-    const untried = tries.find(
-      ([e, c]) => !seen.has(e + ":" + c) && c >= 2 && c <= 5 && (!examples || c >= 2) && book.spec.questions + e >= practice.length * 2 && book.spec.questions + e <= 200,
-    );
-    if (!untried) break;
-    [extra, count] = untried;
+    const screen = await printBook(next, sections, face),
+      // The copy for the press is padded to whole sheets; both have to be right.
+      press = await printBook(next, sections, face, { print: true });
+    return { score: wrong(book.spec, screen) + wrong(book.spec, { ...press, pages: screen.pages }), pages: screen.pages };
+  };
+  const first = await print(book);
+  let best = { book, score: first.score };
+  const short = book.spec.pages - first.pages;
+  const wanted = [short * 3, short * 2, short, 1, 2, 3, 4, 5, 6, 8, 10].map((d) => Math.max(now, Math.min(most, now + d)));
+  for (const total of new Set(wanted.filter((n) => n !== now))) {
+    if (!best.score) break;
+    const next = resize(total),
+      { score } = await print(next);
+    if (score < best.score) best = { book: next, score };
   }
-  return best!.book;
+  return best.book;
 }
 
-export async function publish(draft: Book, centre: string, logo?: string, now = new Date()) {  const face: Face = {
+export async function publish(draft: Book, centre: string, logo?: string, now = new Date()) {
+  const face: Face = {
     centre,
     logo,
     edition: now.toLocaleDateString(draft.spec.hindi ? "hi-IN" : "en-IN", {
@@ -274,6 +497,8 @@ export async function publish(draft: Book, centre: string, logo?: string, now = 
   };
   const book = await fitted(draft, face);
   const { sections, solutions, summary, checked, arithmetic, proved, honest } = compose(book);
+  const w = words(book.spec.hindi),
+    paper = book.spec.kind === "mock";
   const main = await printBook(book, sections, face, { previews: true });
   const press = await printBook(book, sections, face, { print: true });
   const files: Record<string, Buffer> = {
@@ -283,11 +508,20 @@ export async function publish(draft: Book, centre: string, logo?: string, now = 
   if (solutions.length) files["solutions.pdf"] = (await printBook(book, solutions, face)).bytes;
   // The rules on one or two large sheets, for the classroom wall.
   if (summary) files["revision.pdf"] = (await printBook(book, [summary], face, { size: "A4" })).bytes;
-  files["report.pdf"] = (await printBook(book, checkingReport(book), face, { size: "A4" })).bytes;
+  files["report.pdf"] = (await printBook(book, checkingReport(book, { pages: main.pages }), face, { size: "A4" })).bytes;
   for (const [i, s] of main.previews.entries()) files["preview" + i + ".svg"] = Buffer.from(s);
-  const reflow = [...sections.filter((s) => s.kind !== "contents"), ...solutions];
-  const art = pictures(book, reflow);
-  files["book.epub"] = epub(book, reflow, face, art, honest);
-  files["book.docx"] = await word(book, reflow, face, art, honest);
+  const art = pictures(book, [...sections, ...solutions]);
+  const cover = main.previews.length ? await sharp(Buffer.from(main.previews[0]), { density: 200 }).png().toBuffer() : undefined;
+  if (!cover) throw Error("No cover");
+  // A paper and its answers are separate files in every format: nothing of the key goes to a student with the paper.
+  const editions: [string, Edition][] = [
+    ["book", { title: book.plan.title, sections, cover, front: [book.plan.subtitle, face.centre, honest], how: !paper }],
+  ];
+  if (solutions.length)
+    editions.push(["solutions", { title: book.plan.title + " – " + w.key, sections: solutions, cover, front: [w.key, face.centre], how: false }]);
+  for (const [name, edition] of editions) {
+    files[name + ".epub"] = epub(book, edition, face, art);
+    files[name + ".docx"] = await word(book, edition, face, art);
+  }
   return { files, book, pages: main.pages, fill: main.fill, press: press.fill, faults: main.faults, checked, arithmetic, proved };
 }

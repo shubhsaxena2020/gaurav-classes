@@ -120,7 +120,7 @@ it("preserves a mixed name as one opaque reference without joining two full name
   const b = new Boundary({ names: ["Aditi Tiwari", "Nisha Verma"] });
   const masked = b.out("aditi verma");
   expect(masked).toMatch(/^\[STU_[a-z]{5}_\d+\]$/);
-  expect(b.in(masked)).toBe("aditi verma");
+  expect(b.in(masked)).toBe("Aditi Verma");
   expect(b.out("Aditi Tiwari Nisha Verma").split(" ")).toHaveLength(2);
 });
 

@@ -14,6 +14,8 @@ export function typeset(s: string) {
     .replace(/\^3\b/g, "³")
     .replace(/sqrt\(/g, "√(")
     .replace(/[^\S\n]+/g, " ")
+    // A ratio is one word: "11 : 15" never breaks at the end of a line.
+    .replace(/(?<=\d) : (?=\d)/g, "\u00a0:\u00a0")
     .trim();
 }
 

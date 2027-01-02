@@ -71,6 +71,27 @@ export function motif(ink: Ink, book: Book, x: number, y: number, s: number, fg:
       });
       break;
     }
+    case "work": {
+      // A clock beside a stack of finished jobs.
+      ink.circle(...at(42, 46), 38 * u, { stroke: fg, width: 3 * u });
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        ink.circle(...at(42 + 31 * Math.sin(a), 46 - 31 * Math.cos(a)), 1.8 * u, { fill: fg });
+      }
+      ink.line(...at(42, 46), ...at(42, 20), fg, 3 * u);
+      ink.line(...at(42, 46), ...at(60, 56), accent, 4 * u);
+      [0, 1, 2].forEach((i) => ink.rect(...at(66, 82 - i * 13), 30 * u, 10 * u, { fill: i === 2 ? accent : fg }, 2 * u));
+      break;
+    }
+    case "ratio": {
+      // Two bars cut into parts: 2 : 3.
+      [2, 3].forEach((parts, row) => {
+        for (let i = 0; i < parts; i++)
+          ink.rect(...at(6 + i * 30, 24 + row * 32), 27 * u, 22 * u, { fill: row ? accent : fg }, 3 * u);
+      });
+      label("2 : 3", 50, 90, 14, fg);
+      break;
+    }
     default: {
       const cells = ["2", "4", "8", "3", "9", "27", "5", "25", "?"];
       cells.forEach((c, i) => {
@@ -102,7 +123,7 @@ export function cover(ink: Ink, book: Book, t: Theme, face: Face, W: number, H: 
     on = luminance(base) > 0.18 ? "#111111" : "#FFFFFF";
   const { title, subtitle, chapters } = book.plan;
   const full = (fill: string) => ink.rect(-bleed, -bleed, W + 2 * bleed, H + 2 * bleed, { fill });
-  const topics = chapters.slice(0, 6).map((c) => c.title);
+  const topics = chapters.flatMap((c) => c.title.split(" · ")).slice(0, 6);
   if (t.family === "exam") {
     full(base);
     ink.path(`M${W * 0.42} ${H + bleed} L${W + bleed} ${H * 0.5} L${W + bleed} ${H + bleed} Z`, { fill: t.accent });

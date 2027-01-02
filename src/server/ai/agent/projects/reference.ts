@@ -11,14 +11,14 @@ const en: Record<Skill, Reference> = {
     title: "Working Together",
     lesson: {
       learn: "Turn days into one day's work, add the workers and turn back into days.",
-      idea: "Think of one whole job, such as painting a school wall.\nIf Meera can paint it in 10 days, then in one day she paints 1/10 of it. If Kabir needs 15 days, in one day he paints 1/15. Working side by side, their one-day shares simply add: 1/10 + 1/15 = 1/6. A job done 1/6 at a time takes 6 days.\nDays can never be added, because two people do not take longer than one. Only the parts done in one day are added.\nWhen you are told how long the pair takes and how long one of them takes, subtract one day's share from the pair's share to get the other's.",
-      rule: ["One day's work = 1 ÷ number of days", "Together: 1/a + 1/b in one day", "Two workers: days = a × b ÷ (a + b)"],
-      shortcut: { how: "Take the work as the smallest number both times divide. For 10 and 15 days take 30 units: the rates are 3 and 2, together 5, so 30 ÷ 5 = 6 days.", fails: "a × b ÷ (a + b) is for two workers only; for three, add the three rates." },
+      idea: "Think of one whole job, such as painting a school wall.\nIf Meera can paint it in 10 days, then in one day she paints 1/10 of it. If Kabir needs 15 days, in one day he paints 1/15. Working side by side, their one-day shares simply add: 1/10 + 1/15 = 1/6. A job done 1/6 at a time takes 6 days.\nDays can never be added, because two people do not take longer than one. Only the parts done in one day are added.\nWhen you are told how long the pair takes and how long one of them takes, subtract one day's share from the pair's share to get the other's.\nPay for a job done together is shared in the ratio of the work each does. Meera and Kabir do 1/10 and 1/15 a day, which is 3 : 2, so out of ₹500 Meera gets ₹300 and Kabir ₹200.",
+      rule: ["One day's work = 1 ÷ number of days", "Together: 1/a + 1/b in one day", "Two workers: days = a × b ÷ (a + b)", "Pay is shared as b : a, the ratio of one day's work"],
+      shortcut: { how: "Take the work as the smallest number both times divide. For 10 and 15 days take 30 units: the rates are 3 and 2, together 5, so 30 ÷ 5 = 6 days.", care: "The units method works for any number of workers. The formula a × b ÷ (a + b) is for two workers only." },
       traps: [
         { trap: "Averaging the times: (10 + 15) ÷ 2 = 12.5 days.", fix: "Together is always quicker than the faster worker alone." },
         { trap: "Adding the times of the three pairs when each pair is given.", fix: "The three pairs count every worker twice, so halve the total rate." },
       ],
-      summary: ["Add rates, never days", "Pay is shared in the ratio of work done"],
+      summary: ["Add rates, never days"],
       figure: { type: "table", head: ["Worker", "Days", "One day"], rows: [["Meera", "10", "1/10"], ["Kabir", "15", "1/15"], ["Both", "6", "1/6"]] },
     },
   },
@@ -26,9 +26,9 @@ const en: Record<Skill, Reference> = {
     title: "Leaving, Joining and Taking Turns",
     lesson: {
       learn: "Cut the job into stretches and add the work done in each.",
-      idea: "When the team changes in the middle, do not use one formula for the whole job. Break the time into stretches in which the same people work.\nImran needs 20 days and Ritu 30 days. Take 60 units of work: Imran does 3 a day and Ritu 2. Suppose they start together and Ritu leaves after 6 days. Those 6 days give 6 × 5 = 30 units. Imran alone does the other 30 units at 3 a day, which is 10 days.\nIf someone leaves some days before the end, call the total time t and write the work of each person for the days that person was there.\nFor alternate days, count the work of one pair of days, then finish the last part one worker at a time.",
+      idea: "When the team changes in the middle, do not use one formula for the whole job. Break the time into stretches in which the same people work.\nImran needs 20 days and Ritu 30 days. Take 60 units of work: Imran does 3 a day and Ritu 2. Suppose they start together and Ritu leaves after 6 days. Those 6 days give 6 × 5 = 30 units. Imran alone does the other 30 units at 3 a day, which is 10 days.\nIf someone leaves some days before the end, call the total time t and write the work of each person for the days that person was there.\nFor alternate days, count the work of one pair of days, then finish the last part one worker at a time. Kavya needs 12 days and Sameer 18, and they work in turn, Kavya first. Take 36 units: 3 a day and 2 a day, so 5 units in two days. Seven pairs, 14 days, give 35 units. Day 15 is Kavya's, and the 1 unit left is 1/3 of her day: 14 1/3 days in all.",
       rule: ["Work = rate × days for each stretch", "All stretches add up to the whole job", "Leaves d days early: that worker works t − d days"],
-      shortcut: { how: "Use units in place of fractions: the whole job is a number that both times divide.", fails: "With alternate days, doubling the average overshoots: the last day may be only partly used." },
+      shortcut: { how: "Use units in place of fractions: the whole job is a number that both times divide.", care: "With alternate days, check the last day: the worker may need only part of it." },
       traps: [
         { trap: "Giving the whole time to a worker who left early.", fix: "Write the number of days beside each worker first." },
         { trap: "Forgetting who starts when workers take turns.", fix: "Write the order day by day for the last two days." },
@@ -63,7 +63,7 @@ const en: Record<Skill, Reference> = {
         { trap: "Taking 25% more efficient to mean 25% less time.", fix: "Use the ratio: time becomes 100/125 = 4/5, a fall of 20%." },
         { trap: "Using the first team for the whole job after others join.", fix: "Split the job at the day of the change." },
       ],
-      summary: ["Workers × days × hours stays the same", "Faster means less time, in reverse ratio"],
+      summary: ["Count the work left before you change the team", "Faster means less time, in reverse ratio"],
       figure: { type: "flow", steps: ["Size of job", "Take away work done", "Divide by new team"] },
     },
   },
@@ -73,7 +73,7 @@ const en: Record<Skill, Reference> = {
       learn: "Find the value of one part, then multiply.",
       idea: "The ratio 2 : 3 says that for every 2 parts one person gets, the other gets 3. Altogether there are 5 parts.\nTo share ₹500 in this ratio, one part is ₹500 ÷ 5 = ₹100, so the shares are ₹200 and ₹300.\nSometimes the difference is given instead of the total. The difference is also a number of parts: here 3 − 2 = 1 part.\nWhen two ratios share a person, such as A : B = 2 : 3 and B : C = 4 : 5, make B the same in both. Multiply the first by 4 and the second by 3 to get 8 : 12 : 15.",
       rule: ["One part = total ÷ sum of the parts", "Share = its parts × one part", "To join two ratios, make the common term equal"],
-      shortcut: { how: "A : B : C from a : b and c : d is ac : bc : bd.", fails: "Use it only when the middle person is second in the first ratio and first in the second." },
+      shortcut: { how: "If A : B = a : b and B : C = c : d, then A : B : C = ac : bc : bd.", care: "B must be the second term of the first ratio and the first term of the second." },
       traps: [
         { trap: "Dividing the total by one of the terms: ₹500 ÷ 2.", fix: "Divide by the sum of all the parts." },
         { trap: "Reading 2 times A = 3 times B as A : B = 2 : 3.", fix: "It gives A : B = 3 : 2, because the larger multiplier has the smaller share." },
@@ -101,7 +101,7 @@ const en: Record<Skill, Reference> = {
     title: "Averages and Totals",
     lesson: {
       learn: "Move from the average to the total and back.",
-      idea: "The average of a set is its total shared equally among its members.\nSo the most useful step in any average question is to find the total: total = average × number.\nIf five shops sell an average of 40 bags, together they sell 200 bags. If one shop with 60 bags is left out, the other four sell 140, an average of 35.\nWhen two groups are combined, add their totals and add their sizes. Do not average the two averages unless the groups are the same size.\nWhen an age or a number is added and the average changes, the difference between the new total and the old total is what was added.",
+      idea: "The average of a set is its total shared equally among its members.\nSo the most useful step in any average question is to find the total: total = average × number.\nIf five shops sell an average of 40 bags, together they sell 200 bags. If one shop with 60 bags is left out, the other four sell 140, an average of 35.\nWhen two groups are combined, add their totals and add their sizes. Do not average the two averages unless the groups are the same size. For example, group 1 has 30 members with an average of 40 and group 2 has 10 members with an average of 60: the totals are 1200 and 600, so the average of all 40 is 1800 ÷ 40 = 45.\nWhen an age or a number is added and the average changes, the difference between the new total and the old total is what was added.",
       rule: ["Average = total ÷ number", "Total = average × number", "Combined average = sum of totals ÷ sum of numbers"],
       shortcut: { how: "Work with distances from a round number. For 38, 41, 44 take 40: −2, +1, +4 add to 3, so the average is 40 + 1 = 41.", fails: "Keep the signs: a number below the round number counts as negative." },
       traps: [
@@ -109,7 +109,7 @@ const en: Record<Skill, Reference> = {
         { trap: "Forgetting that the count changes when one is removed.", fix: "Write the new number beside the new total." },
       ],
       summary: ["Average × number = total", "Totals add, averages do not"],
-      figure: { type: "table", head: ["Group", "Number", "Total"], rows: [["Average 40", "30", "1200"], ["Average 60", "10", "600"], ["Together 45", "40", "1800"]] },
+      figure: { type: "table", head: ["Group", "Average", "Number", "Total"], rows: [["Group 1", "40", "30", "1200"], ["Group 2", "60", "10", "600"], ["Together", "45", "40", "1800"]] },
     },
   },
   "average-change": {
@@ -221,9 +221,9 @@ const en: Record<Skill, Reference> = {
     title: "Direction Sense",
     lesson: {
       learn: "Draw the walk with north at the top and measure the net movement.",
-      idea: "Draw a small cross: north up, east right, south down, west left. A right turn moves one step clockwise on this cross and a left turn one step anticlockwise.\nAfter every turn write the new heading. Then add all the movement towards the east and west, and separately towards the north and south.\nThe two net movements are the sides of a right triangle, and the straight distance is its long side.\nIn the morning the sun is in the east, so shadows fall to the west. In the evening shadows fall to the east.",
-      rule: ["Right turn: N → E → S → W → N", "Distance = √(east-west² + north-south²)", "Sides 3-4-5, 5-12-13, 8-15-17"],
-      shortcut: { how: "Cancel opposite walks first: 9 m north and 4 m south leave 5 m north.", fails: "The direction of the start from the person is the reverse of the person's direction from the start." },
+      idea: "Draw a small cross: north up, east right, south down, west left. A right turn moves one step clockwise on this cross and a left turn one step anticlockwise. A turn back is half a circle: north becomes south.\nAfter every turn write the new heading. Then add all the movement towards the east and west, and separately towards the north and south.\nThe two net movements are the sides of a right triangle, and the straight distance is its long side.\nIn the morning the sun is in the east, so shadows fall to the west. In the evening shadows fall to the east.",
+      rule: ["Right turn: N → E → S → W → N", "Distance² = (net east or west)² + (net north or south)²", "Sides 3-4-5, 5-12-13, 8-15-17"],
+      shortcut: { how: "Cancel opposite walks first: 9 m north and 4 m south leave 5 m north.", care: "Cancel only opposite walks, never a north walk against an east walk. Read which point the question looks from." },
       traps: [
         { trap: "Adding all the walked lengths as the distance.", fix: "Use only the net movement in each line." },
         { trap: "Reading right as the right of the page after a turn south.", fix: "Right and left belong to the walker, not to the page." },
@@ -281,15 +281,60 @@ const en: Record<Skill, Reference> = {
     title: "Statements and Conclusions",
     lesson: {
       learn: "Accept a conclusion only if it is true in every picture the statements allow.",
-      idea: "Draw each group as a circle. “All A are B” puts the A circle inside B. “Some A are B” makes the circles overlap. “No A is B” keeps them apart.\nThere is often more than one way to draw the same statements. A conclusion follows only if you cannot draw any picture that keeps the statements and breaks the conclusion.\nIn these questions every group named has at least one member, so “All A are B” also tells you that some B are A.\nIf neither conclusion follows alone but one of the two must be true, such as “All” and “Some are not” about the same groups, the answer is either I or II.",
+      idea: "Draw each group as a circle. “All A are B” puts the A circle inside B. “Some A are B” makes the circles overlap. “No A is B” keeps them apart.\nThere is often more than one way to draw the same statements. A conclusion follows only if you cannot draw any picture that keeps the statements and breaks the conclusion.\nIn these questions every group named has at least one member, so “All A are B” also tells you that some B are A.\nIf neither conclusion follows alone, the answer is either I or II only when one of them must be true: they speak of the same two groups in the same order, and they are “All” with “Some are not”, or “No” with “Some”.",
       rule: ["All A are B → some B are A", "Some A are B → some B are A", "No A is B → no B is A", "All A are B does not mean all B are A"],
       shortcut: { how: "To reject a conclusion, try to draw one picture where it is false.", fails: "One picture where it is true proves nothing." },
       traps: [
         { trap: "Reading “All A are B” as “All B are A”.", fix: "The B circle may be much larger than the A circle." },
         { trap: "Chaining “some”: some A are B and some B are C.", fix: "The two overlaps may be in different places." },
       ],
-      summary: ["Follows = true in every picture", "Either-or: the two deny each other"],
+      summary: ["Follows = true in every picture", "Either-or: All with Some not, or No with Some, same groups, same order"],
       figure: { type: "table", head: ["Statement", "Surely also true"], rows: [["All A are B", "Some B are A"], ["Some A are B", "Some B are A"], ["No A is B", "No B is A"], ["Some A are not B", "no new statement"]] },
+    },
+  },
+  ranking: {
+    title: "Ordering and Ranking",
+    lesson: {
+      learn: "Draw a line, mark the known places and count with care at both ends.",
+      idea: "A rank or a place in a row is a count that includes the person. If Neha is 7th from the left and 12th from the right, both counts include Neha, so the row has 7 + 12 − 1 = 18 people.\nIn the other direction, her place from the right is total − place from the left + 1.\nTo find how many stand between two people, put both places on the same side first and then take one from their difference.\nWhen two people swap places, the places stay where they are: only the names move. So one swapped person tells you both positions of one spot, and that gives the total.\nFor clues such as “taller than”, write each as A > B and join the pieces that share a name.",
+      rule: ["Total = place from left + place from right − 1", "Place from right = total − place from left + 1", "Between = difference of the two places − 1 (same side)"],
+      shortcut: { how: "Draw a line and write the two counts above the same person.", care: "If the question does not say which person is ahead, two arrangements may be possible." },
+      traps: [
+        { trap: "Adding the two places and forgetting the 1.", fix: "The person has been counted twice." },
+        { trap: "Taking a place from the left as if it were from the right.", fix: "Change both to the same side before subtracting." },
+      ],
+      summary: ["Both ends: add and take one", "Places stay, people move"],
+      figure: { type: "row", people: ["Asha", "Ravi", "Meena", "Kabir", "Neha"] },
+    },
+  },
+  calendar: {
+    title: "Calendar and Odd Days",
+    lesson: {
+      learn: "Count the days beyond full weeks.",
+      idea: "The days of the week repeat every 7 days, so only the remainder matters. These left-over days are called odd days.\nAfter 100 days: 100 = 14 weeks and 2 days, so 100 days after a Monday is a Wednesday.\nAn ordinary year has 365 days, which is 52 weeks and 1 day: the same date moves on by one day of the week. A leap year has 2 odd days, so a date moves by two when 29 February lies in between.\nTo go from one date to another, add the days left in the first month, the full months between and the date in the last month.\nA year has the calendar of an earlier year when both begin on the same day and both are leap years or both are not.",
+      rule: ["Odd days = number of days ÷ 7, keep the remainder", "Ordinary year: 1 odd day; leap year: 2", "Leap year: divisible by 4; century years by 400"],
+      shortcut: { how: "Month odd days: 31-day months give 3, 30-day months give 2, February gives 0 or 1.", care: "Check whether 29 February falls between the two dates, not only whether a leap year is named." },
+      traps: [
+        { trap: "Counting both the first and the last date.", fix: "Count the days that pass, not the dates written." },
+        { trap: "Adding 1 for a leap year whose 29 February is not crossed.", fix: "Place the dates against the end of February." },
+      ],
+      summary: ["Only the remainder after weeks", "Leap day counts only when crossed"],
+      figure: { type: "table", head: ["Month has", "31 days", "30 days", "29 days", "28 days"], rows: [["Odd days", "3", "2", "1", "0"]] },
+    },
+  },
+  clocks: {
+    title: "Clocks: Angles and Time",
+    lesson: {
+      learn: "Measure both hands in degrees from 12.",
+      idea: "The minute hand turns 360 degrees in 60 minutes: 6 degrees a minute. The hour hand turns 30 degrees an hour, which is half a degree a minute.\nSo at 3:20 the hour hand is at 90 + 10 = 100 degrees and the minute hand at 120 degrees. The angle is 20 degrees.\nThe minute hand gains 5 1/2 degrees a minute on the hour hand. To make the hands meet or stand at right angles, find how many degrees it must gain and divide by 5 1/2.\nA mirror image of a clock is found by taking the shown time from 11 hours 60 minutes.\nA clock that gains a few minutes an hour shows the true time plus the minutes gained in the hours passed.",
+      rule: ["Hour hand: 30 × hours + minutes ÷ 2 degrees", "Minute hand: 6 × minutes degrees", "Minute hand gains 5 1/2 degrees a minute", "Mirror time = 11 : 60 − time shown"],
+      shortcut: { how: "Angle = the difference between 30 × hours and 5 1/2 × minutes.", care: "If the result is more than 180 degrees, take it from 360." },
+      traps: [
+        { trap: "Keeping the hour hand still at the hour figure.", fix: "It moves half a degree every minute." },
+        { trap: "Reading a mirror time as 12 hours minus the time, without borrowing 60 minutes.", fix: "Write 12:00 as 11:60 first." },
+      ],
+      summary: ["6 a minute, 30 an hour", "Gain of 5 1/2 a minute"],
+      figure: { type: "table", head: ["Hands", "Degrees apart"], rows: [["Together", "0"], ["Right angle", "90"], ["Opposite", "180"]] },
     },
   },
 };
@@ -298,13 +343,13 @@ const hi: Partial<Record<Skill, Reference>> = {
   "ratio-share": {
     title: "अनुपात में बाँटना",
     lesson: {
-      learn: "एक भाग का मान निकालें और गुणा करें।",
+      learn: "एक भाग का मान निकालकर हर हिस्सा ज्ञात करना।",
       idea: "अनुपात 2 : 3 का अर्थ है कि एक को 2 भाग मिलें तो दूसरे को 3 भाग। कुल 5 भाग हुए।\n₹500 को इस अनुपात में बाँटें तो एक भाग ₹500 ÷ 5 = ₹100 का होगा, इसलिए हिस्से ₹200 और ₹300 होंगे।\nकभी कुल की जगह अंतर दिया होता है। अंतर भी भागों में होता है: यहाँ 3 − 2 = 1 भाग।\nजब दो अनुपातों में एक व्यक्ति साझा हो, जैसे A : B = 2 : 3 और B : C = 4 : 5, तो B को दोनों में बराबर करें। पहले को 4 से और दूसरे को 3 से गुणा करने पर 8 : 12 : 15 मिलता है।",
       rule: ["एक भाग = कुल ÷ भागों का योग", "हिस्सा = उसके भाग × एक भाग", "दो अनुपात जोड़ने के लिए साझा पद बराबर करें"],
-      shortcut: { how: "a : b और c : d से A : B : C = ac : bc : bd होता है।", fails: "यह तभी लगाएँ जब बीच वाला पहले अनुपात में दूसरा और दूसरे अनुपात में पहला पद हो।" },
+      shortcut: { how: "यदि A : B = a : b और B : C = c : d हो, तो A : B : C = ac : bc : bd।", care: "B पहले अनुपात में दूसरा पद और दूसरे अनुपात में पहला पद होना चाहिए।" },
       traps: [
         { trap: "कुल को किसी एक पद से भाग देना: ₹500 ÷ 2।", fix: "सभी भागों के योग से भाग दें।" },
-        { trap: "A का 2 गुना = B का 3 गुना को A : B = 2 : 3 पढ़ना।", fix: "इससे A : B = 3 : 2 बनता है, क्योंकि बड़े गुणक वाले का हिस्सा छोटा होता है।" },
+        { trap: "\"A का 2 गुना = B का 3 गुना\" से A : B = 2 : 3 समझ लेना।", fix: "इससे A : B = 3 : 2 बनता है, क्योंकि बड़े गुणक वाले का हिस्सा छोटा होता है।" },
       ],
       summary: ["पहले भाग, फिर रुपये", "हिस्सों का योग कुल के बराबर हो"],
       figure: { type: "parts", rows: [{ label: "A: 2 भाग", filled: 2, total: 5 }, { label: "B: 3 भाग", filled: 3, total: 5 }] },
@@ -313,9 +358,9 @@ const hi: Partial<Record<Skill, Reference>> = {
   "ratio-change": {
     title: "बदलते अनुपात",
     lesson: {
-      learn: "भागों को एक अक्षर से लिखें और नए अनुपात का समीकरण बनाएँ।",
-      idea: "अनुपात केवल भाग बताता है, इसलिए संख्याओं को 3k और 4k लिखें।\nयदि दोनों में 5 जोड़ने पर अनुपात 4 : 5 हो जाए, तो (3k + 5) : (4k + 5) = 4 : 5। तिरछा गुणा करें: 15k + 25 = 16k + 20, इसलिए k = 5 और संख्याएँ 15 और 20 थीं।\nआयु के प्रश्न भी ऐसे ही हल होते हैं, क्योंकि दोनों की आयु समान वर्षों से बढ़ती है।\nघोल के प्रश्न में देखें कि क्या नहीं बदलता। यदि केवल पानी मिलाया जाए तो दूध उतना ही रहता है: निकालें कि नए अनुपात के लिए उस दूध को कितना पानी चाहिए।\nआय और खर्च में आय − खर्च = बचत, और हर व्यक्ति के लिए एक समीकरण बनता है।",
-      rule: ["a : b का अर्थ ak और bk", "(ak + x) : (bk + x) = c : d, फिर तिरछा गुणा", "घोल में न बदलने वाली मात्रा को स्थिर रखें"],
+      learn: "भागों को एक अक्षर से लिखकर नए अनुपात का समीकरण बनाना।",
+      idea: "अनुपात केवल भाग बताता है, इसलिए संख्याओं को 3k और 4k लिखें।\nयदि दोनों में 5 जोड़ने पर अनुपात 4 : 5 हो जाए, तो (3k + 5) : (4k + 5) = 4 : 5। तिरछा गुणा करें: 15k + 25 = 16k + 20, इसलिए k = 5 और संख्याएँ 15 और 20 थीं।\nआयु के प्रश्न भी ऐसे ही हल होते हैं, क्योंकि दोनों की आयु समान वर्षों से बढ़ती है।\nमिश्रण के प्रश्न में देखें कि क्या नहीं बदलता। यदि केवल पानी मिलाया जाए तो दूध उतना ही रहता है: निकालें कि नए अनुपात के लिए उस दूध को कितना पानी चाहिए।\nआय और खर्च में आय − खर्च = बचत, और हर व्यक्ति के लिए एक समीकरण बनता है।",
+      rule: ["a : b का अर्थ ak और bk", "(ak + x) : (bk + x) = c : d, फिर तिरछा गुणा", "मिश्रण में न बदलने वाली मात्रा को स्थिर रखें"],
       shortcut: { how: "संख्याओं का अंतर न बदले तो दोनों अनुपातों के अंतर बराबर करके भागों की तुलना करें।", fails: "दोनों में अलग-अलग मात्रा जोड़ी जाए तो यह तरीका नहीं चलता।" },
       traps: [
         { trap: "अनुपात के पदों में ही संख्या जोड़ देना: 3 + 5 और 4 + 5।", fix: "संख्या को 3k और 4k में जोड़ें।" },
@@ -328,22 +373,22 @@ const hi: Partial<Record<Skill, Reference>> = {
   "average-basic": {
     title: "औसत और कुल योग",
     lesson: {
-      learn: "औसत से कुल योग पर और वापस जाना।",
-      idea: "किसी समूह का औसत उसका कुल योग है जो सब सदस्यों में बराबर बाँट दिया गया हो।\nइसलिए औसत के हर प्रश्न में सबसे काम का कदम कुल योग निकालना है: कुल = औसत × संख्या।\nयदि पाँच दुकानें औसतन 40 थैले बेचती हैं, तो कुल 200 थैले बिके। 60 थैले वाली दुकान हटा दें तो बाकी चार ने 140 बेचे, यानी औसत 35।\nदो समूह जोड़ते समय उनके कुल और उनकी संख्या जोड़ें। समूह बराबर आकार के न हों तो दोनों औसतों का औसत न लें।\nकोई नया सदस्य जुड़ने पर नए कुल और पुराने कुल का अंतर ही जोड़ी गई संख्या है।",
+      learn: "औसत से कुल योग और कुल योग से औसत निकालना।",
+      idea: "किसी समूह का औसत उसका कुल योग है जो सब सदस्यों में बराबर बाँट दिया गया हो।\nइसलिए औसत के हर प्रश्न में सबसे ज़रूरी कदम कुल योग निकालना है: कुल = औसत × संख्या।\nयदि पाँच दुकानें औसतन 40 थैले बेचती हैं, तो कुल 200 थैले बिके। 60 थैले वाली दुकान हटा दें तो बाकी चार ने 140 बेचे, यानी औसत 35।\nदो समूह जोड़ते समय उनके कुल और उनकी संख्या जोड़ें। समूह बराबर आकार के न हों तो दोनों औसतों का औसत न लें। जैसे समूह 1 में 30 सदस्य हैं और उनका औसत 40 है, समूह 2 में 10 सदस्य हैं और उनका औसत 60 है। कुल 1200 और 600 हुए, इसलिए सभी 40 सदस्यों का औसत 1800 ÷ 40 = 45 है।\nकोई नया सदस्य जुड़ने पर नए कुल और पुराने कुल का अंतर ही जोड़ी गई संख्या है।",
       rule: ["औसत = कुल ÷ संख्या", "कुल = औसत × संख्या", "मिला हुआ औसत = कुलों का योग ÷ संख्याओं का योग"],
-      shortcut: { how: "किसी गोल संख्या से दूरी लें। 38, 41, 44 के लिए 40 लें: −2, +1, +4 का योग 3, इसलिए औसत 40 + 1 = 41।", fails: "चिह्न न भूलें: गोल संख्या से छोटी संख्या ऋणात्मक गिनी जाती है।" },
+      shortcut: { how: "किसी गोल संख्या से दूरी लें। 38, 41, 44 के लिए 40 लें: −2, +1, +4 का योग 3, इसलिए औसत 40 + 1 = 41।", care: "चिह्न न भूलें: गोल संख्या से छोटी संख्या ऋणात्मक गिनी जाती है।" },
       traps: [
         { trap: "30 और 10 सदस्यों वाले समूहों के औसत 40 और 60 से सीधे 50 निकालना।", fix: "कुल से चलें: (1200 + 600) ÷ 40 = 45।" },
         { trap: "एक सदस्य हटाने पर संख्या घटाना भूलना।", fix: "नए कुल के साथ नई संख्या लिखें।" },
       ],
       summary: ["औसत × संख्या = कुल", "कुल जुड़ते हैं, औसत नहीं"],
-      figure: { type: "table", head: ["समूह", "संख्या", "कुल"], rows: [["औसत 40", "30", "1200"], ["औसत 60", "10", "600"], ["साथ में 45", "40", "1800"]] },
+      figure: { type: "table", head: ["समूह", "औसत", "संख्या", "कुल"], rows: [["समूह 1", "40", "30", "1200"], ["समूह 2", "60", "10", "600"], ["साथ में", "45", "40", "1800"]] },
     },
   },
   "average-change": {
     title: "जब औसत बदलता है",
     lesson: {
-      learn: "कुल में आए बदलाव को सब सदस्यों में बाँटकर देखें।",
+      learn: "कुल में आए बदलाव को सब सदस्यों में बाँटकर देखना।",
       idea: "यदि 8 लोगों का औसत 2 किग्रा बढ़े, तो उनका कुल वज़न 8 × 2 = 16 किग्रा बढ़ा है।\nइसलिए जब एक व्यक्ति बदले और औसत 2 किग्रा बढ़े, तो नया व्यक्ति जाने वाले से 16 किग्रा भारी है।\nजब एक सदस्य और जुड़ता है, तो कुल भी बढ़ता है और संख्या भी एक बढ़ती है। 10 खिलाड़ियों की औसत आयु 20 वर्ष हो और नए खिलाड़ी से औसत 21 हो जाए, तो उसकी आयु 20 + 11 = 31 वर्ष है।\nगलत प्रविष्टि में देखें कि कुल कितना गलत था और उस अंतर को सब प्रविष्टियों में बाँटें।\nबल्लेबाज़ी के औसत में पुराने औसत को x मानें और पारी से पहले और बाद का कुल लिखें।",
       rule: ["कुल में बदलाव = औसत में बदलाव × संख्या", "बदली: नया = पुराना + वृद्धि × संख्या", "नया सदस्य: मान = पुराना औसत + वृद्धि × नई संख्या"],
       shortcut: { how: "नए सदस्य के लिए: पुराना औसत, और उस पर नए सदस्य सहित सबकी वृद्धि।", fails: "सदस्य जुड़े तो नई संख्या लें, सदस्य बदले तो वही संख्या।" },

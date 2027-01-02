@@ -46,7 +46,15 @@ export const figureSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("alphabet") }),
   z.object({ type: z.literal("circle"), people: z.array(name).min(3).max(8) }),
-  z.object({ type: z.literal("row"), people: z.array(name).min(3).max(8) }),
+  z.object({ type: z.literal("row"), people: z.array(name).min(3).max(8), ends: z.array(name).length(2).optional() }),
+  // Drawn only by the program (puzzles.ts): syllogism loops and a walked path.
+  z.object({ type: z.literal("sets"), names: z.array(name).min(2).max(4), cols: z.array(num.int().min(1).max(15)).min(1).max(6), caption: z.string().max(60) }),
+  z.object({
+    type: z.literal("path"),
+    walks: z.array(z.array(z.array(num).length(2)).min(2).max(8)).min(1).max(2),
+    legs: z.boolean(),
+    caption: z.string().max(60),
+  }),
   z.object({
     type: z.literal("family"),
     people: z
@@ -125,6 +133,9 @@ export function grounded(figure: Figure, text: string): boolean {
       );
     case "shape":
       return has(...figure.sides);
+    case "sets":
+    case "path":
+      return false;
     default:
       return true;
   }
@@ -301,11 +312,80 @@ export function drawFigure(ink: Ink, figure: Figure, x: number, y: number, w: nu
           ink.circle(x + i * slot + slot / 2, y + 14, 10, { fill: c.accent, stroke: c.ink });
           centre(p, x + i * slot + slot / 2, y + 28, 10, c.ink, true);
         });
-        ink.text("Left", x, y + 44, 8, c.ink);
-        ink.arrow(x + 24, y + 50, x + w - 26, y + 50, c.ink, 0.8, 5);
-        ink.text("Right", x + w - 22, y + 44, 8, c.ink);
+        const [from, to] = figure.ends ?? ["Left", "Right"],
+          wide = ink.width(to, 8);
+        ink.text(from, x, y + 44, 8, c.ink);
+        ink.arrow(x + ink.width(from, 8) + 5, y + 50, x + w - wide - 6, y + 50, c.ink, 0.8, 5);
+        ink.text(to, x + w - wide, y + 44, 8, c.ink);
       }
       return 60;
+    }
+    case "sets": {
+      // The things stand in one line; each group is one loop round the things that belong to it.
+      const n = figure.cols.length,
+        step = Math.min(64, w / n),
+        left = x + (w - step * n) / 2,
+        inset = 11;
+      const spans = figure.names
+        .map((name, g) => {
+          const at = figure.cols.flatMap((v, i) => ((v >> g) & 1 ? [i] : []));
+          return { name, from: at[0], to: at.at(-1)! };
+        })
+        .sort((a, b) => b.to - b.from - (a.to - a.from) || a.from - b.from);
+      const tall = 30 + (spans.length - 1) * inset * 2,
+        h = tall + 16;
+      if (paint) {
+        spans.forEach((s, k) => {
+          const bx = left + s.from * step + 2 + k * 2.5,
+            bw = (s.to - s.from + 1) * step - 4 - k * 5;
+          ink.rect(bx, y + k * inset, bw, tall - k * inset * 2, { stroke: k % 2 ? c.accent : c.ink, width: 1.4 }, 9);
+          ink.text(s.name, bx + 5, y + k * inset - 0.5, 8, c.ink, true);
+        });
+        figure.cols.forEach((_, i) => ink.circle(left + i * step + step / 2, y + tall / 2, 3, { fill: c.ink }));
+        centre(figure.caption + " (each dot is one thing)", x + w / 2, y + tall + 2, 7.5);
+      }
+      return h;
+    }
+    case "path": {
+      const points = figure.walks.flat(),
+        xs = points.map((p) => p[0]),
+        ys = points.map((p) => p[1]),
+        spanX = Math.max(...xs) - Math.min(...xs) || 1,
+        spanY = Math.max(...ys) - Math.min(...ys) || 1,
+        high = 104,
+        k = Math.min((w - 90) / spanX, high / spanY);
+      const px = (p: number[]) => x + (w - spanX * k) / 2 + (p[0] - Math.min(...xs)) * k,
+        py = (p: number[]) => y + 22 + (high - spanY * k) / 2 + (Math.max(...ys) - p[1]) * k;
+      if (paint) {
+        // North is always the top of the page.
+        ink.arrow(x + 10, y + 34, x + 10, y + 12, c.ink, 1.1, 5);
+        ink.text("N", x + 7, y, 9, c.ink, true);
+        figure.walks.forEach((walk, w2) => {
+          const colour = w2 ? c.accent : c.ink;
+          walk.slice(1).forEach((p, i) => {
+            const q = walk[i];
+            ink.arrow(px(q), py(q), px(p), py(p), colour, 1.5, 6);
+            const length = Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]);
+            if (!figure.legs || !length) return;
+            const upright = p[0] === q[0];
+            ink.text(String(length), (px(p) + px(q)) / 2 + (upright ? 4 : -5), (py(p) + py(q)) / 2 - (upright ? 6 : 13), 8, colour);
+          });
+        });
+        const start = figure.walks[0][0];
+        ink.circle(px(start), py(start), 3.5, { fill: c.accent, stroke: c.ink });
+        ink.text("Start", px(start) - ink.width("Start", 8, true) - 5, py(start) - 2, 8, c.ink, true);
+        const ends = figure.walks.map((walk) => walk.at(-1)!);
+        const [from, to] = ends.length > 1 ? ends : [start, ends[0]];
+        ink.line(px(from), py(from), px(to), py(to), c.ink, 0.8, 2.5);
+        ends.forEach((e, i) => {
+          ink.circle(px(e), py(e), 3, { fill: c.ink });
+          // On the far side of the last leg, so the word never sits on the path.
+          const west = e[0] < figure.walks[i].at(-2)![0];
+          ink.text("End", west ? px(e) - ink.width("End", 8, true) - 5 : px(e) + 5, py(e) - 5, 8, c.ink, true);
+        });
+        centre(figure.caption, x + w / 2, y + high + 30, 7.5);
+      }
+      return high + 42;
     }
     case "family": {
       const rows = [0, 1, 2, 3].map((g) => figure.people.filter((p) => p.generation === g)).filter((r) => r.length);

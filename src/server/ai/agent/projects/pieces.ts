@@ -275,7 +275,7 @@ function build(s: Style, block: Block, w: number): Piece[] {
             draw: (x: number, y: number) => void drawLines(ink, [line], x, y, size, t.body, block.tone === "rule"),
           })),
         ),
-        block.tone !== "idea",
+        true,
       );
       if (block.tone === "fast" || block.tone === "trap") for (const piece of pieces) piece.float = true;
       return pieces;
@@ -283,12 +283,25 @@ function build(s: Style, block: Block, w: number): Piece[] {
     case "example": {
       const inner = w - 24,
         column = 22;
+      const rule = block.rule ? wrap(ink, block.rule, inner, pt - 0.8) : [];
+      const drawings = (block.figures ?? []).map((figure) => {
+        const width = Math.min(inner, 320);
+        return {
+          h: drawFigure(ink, figure, 0, 0, width, t, false) + 6,
+          draw: (x: number, y: number) => void drawFigure(ink, figure, x + (inner - width) / 2, y + 3, width, t),
+        };
+      });
       const question = wrap(ink, block.question, inner, pt, true);
       const choices = options(s, block.options, inner, pt - 0.6);
       const steps = block.steps.map((step) => wrap(ink, step, inner - column, pt - 0.2));
       const answer = wrap(ink, block.answer, inner - 12, pt, true);
       const label = block.label;
       const body = [
+        ...rule.map((line, i) => ({
+          h: leading(line, pt - 0.8) + (i === rule.length - 1 ? 3 : 0),
+          keep: true,
+          draw: (x: number, y: number) => void drawLines(ink, [line], x, y, pt - 0.8, t.ink),
+        })),
         ...question.map((line) => ({
           h: leading(line, pt),
           keep: true,
@@ -307,6 +320,7 @@ function build(s: Style, block: Block, w: number): Piece[] {
             drawLines(ink, list, x + column, y, pt - 0.2, t.body);
           },
         })),
+        ...drawings,
         {
           h: textHeight(answer, pt) + 4,
           space: 3,
@@ -390,16 +404,24 @@ function build(s: Style, block: Block, w: number): Piece[] {
         size = pt - 0.8,
         answer = wrap(ink, typeset(block.answer), w - column, size, true),
         text = wrap(ink, block.text, w - column, size);
-      const ah = textHeight(answer, size);
+      const ah = textHeight(answer, size),
+        th = textHeight(text, size);
+      const width = Math.min(w - column, 320);
+      const drawings = (block.figures ?? []).map((figure) => ({ figure, h: drawFigure(ink, figure, 0, 0, width, t, false) + 6 }));
       return [
         {
-          h: ah + textHeight(text, size) + 2,
+          h: ah + th + drawings.reduce((a, d) => a + d.h, 0) + 2,
           gap: 8,
           mark: block.n + ".",
           draw(x, y) {
             ink.text(block.n + ".", x, y - size * 0.08, size, t.ink, true);
             drawLines(ink, answer, x + column, y, size, t.ink, true);
             drawLines(ink, text, x + column, y + ah, size, t.body);
+            let dy = y + ah + th;
+            for (const d of drawings) {
+              drawFigure(ink, d.figure, x + column + (w - column - width) / 2, dy + 3, width, t);
+              dy += d.h;
+            }
           },
         },
       ];

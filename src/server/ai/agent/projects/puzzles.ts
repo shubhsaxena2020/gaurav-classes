@@ -1,9 +1,12 @@
-// Questions the program writes, solves and marks itself. A level means what the question needs:
-// 1 one step, 2 linked steps with wrong options made from real mistakes, 3 a reversal or combined ideas.
+// Questions the program writes, solves and marks itself. kinds.ts names each type, its rule and what makes it easy,
+// exam level or a challenge; the makers of a skill here stand in the same order as its kinds there.
+import type { Figure } from "./figures";
+import { KINDS, levelOf } from "./kinds";
 
 export type Level = 1 | 2 | 3;
-export type Puzzle = { level: Level; body: string; options: string[]; answer: number; steps: string[] };
-type Draft = { level: Level; body: string; right: string; wrong: string[]; steps: string[] };
+/** traps: how many of the wrong options are the result of a named mistake, not a near miss */
+export type Puzzle = { level: Level; body: string; options: string[]; answer: number; steps: string[]; figures?: Figure[]; traps: number };
+type Draft = { body: string; right: string; wrong: string[]; steps: string[]; figures?: Figure[] };
 export type Rand = { int: (a: number, b: number) => number; pick: <T>(list: T[]) => T; mix: <T>(list: T[]) => T[] };
 
 export function random(seed: number): Rand {
@@ -59,7 +62,9 @@ function options(r: Rand, d: Draft) {
       const v = n + (step % 2 ? 1 : -1) * Math.ceil(step / 2) * (n >= 100 ? 10 ** (String(n).length - 2) : 1);
       return v > 0 ? (m.includes(",") ? inr(v) : String(v)) : m;
     });
-    if (!list.includes(near)) list.push(near);
+    // 2/2 or 4/8 is no distractor: it is not how a fraction is written.
+    const f = near.match(/^(\d+)\/(\d+)/);
+    if (!list.includes(near) && !(f && (Number(f[1]) >= Number(f[2]) || gcd(Number(f[1]), Number(f[2])) > 1))) list.push(near);
   }
   if (list.length < 4) return null;
   return r.mix(list);
@@ -92,7 +97,6 @@ const workTogether: Maker[] = [
       [a, b] = pair(r),
       [job] = r.pick(JOBS);
     return {
-      level: 1,
       body: `${x} can ${job} in ${a} days and ${y} can do it in ${b} days. Working together, in how many days will they finish?`,
       right: mixed(a * b, a + b) + " days",
       wrong: [(a + b) / 2 + " days", a + b + " days", Math.abs(a - b) + " days"],
@@ -106,7 +110,6 @@ const workTogether: Maker[] = [
       [job] = r.pick(JOBS);
     if (!Number.isInteger(t)) return null;
     return {
-      level: 2,
       body: `${x} and ${y} together can ${job} in ${t} days. ${x} alone needs ${a} days. How many days would ${y} alone need?`,
       right: b + " days",
       wrong: [a - t + " days", a + t + " days", mixed(a * t, a + t) + " days"],
@@ -126,7 +129,6 @@ const workTogether: Maker[] = [
     const left = a * b - k * (a + b);
     if (left <= 0) return null;
     return {
-      level: 2,
       body: `${x} can ${job} in ${a} days and ${y} in ${b} days. They work together for ${k} days. What part of ${it} is still left?`,
       right: mixed(left, a * b),
       wrong: [mixed(k * (a + b), a * b), mixed(a - k, a), mixed(Math.max(1, b - 2 * k), b)],
@@ -145,7 +147,6 @@ const workTogether: Maker[] = [
     const L = (x * y * z) / (gcd(x, y) * gcd((x * y) / gcd(x, y), z));
     const sum = L / x + L / y + L / z;
     return {
-      level: 3,
       body: `${names[0]} and ${names[1]} can ${job} in ${x} days, ${names[1]} and ${names[2]} in ${y} days, and ${names[2]} and ${names[0]} in ${z} days. In how many days can all three finish it together?`,
       right: mixed(2 * L, sum) + " days",
       wrong: [mixed(L, sum) + " days", mixed(x + y + z, 3) + " days", mixed(x + y + z, 2) + " days"],
@@ -163,7 +164,6 @@ const workTogether: Maker[] = [
       wage = (a + b) * r.pick([50, 100, 150, 200]);
     const share = (wage * b) / (a + b);
     return {
-      level: 3,
       body: `${names[0]} can ${job} in ${a} days and ${names[1]} in ${b} days. They do it together and are paid ${rupees(wage)} for the whole job. What is ${names[0]}'s share?`,
       right: rupees(share),
       wrong: [rupees((wage * a) / (a + b)), rupees(wage / 2), rupees((wage * Math.min(a, b)) / Math.max(a, b))],
@@ -182,7 +182,6 @@ const workLeave: Maker[] = [
       k = r.int(3, a - 4),
       [job, it] = r.pick(JOBS);
     return {
-      level: 1,
       body: `${x} can ${job} in ${a} days. After ${x} has worked for ${k} days, what part of ${it} remains?`,
       right: mixed(a - k, a),
       wrong: [mixed(k, a), mixed(a - k - 1, a), mixed(a - k, k + a)],
@@ -197,7 +196,6 @@ const workLeave: Maker[] = [
     const more = (a * b - k * (a + b)) / b;
     if (more <= 0) return null;
     return {
-      level: 2,
       body: `${x} can ${job} in ${a} days and ${y} in ${b} days. Both start together, but ${y} leaves after ${k} days. In how many more days will ${x} finish the work?`,
       right: mixed(a * b - k * (a + b), b) + " days",
       wrong: [a - k + " days", mixed(a * b - k * (a + b), a) + " days", mixed(a * b, a + b) + " days"],
@@ -216,12 +214,11 @@ const workLeave: Maker[] = [
     const rest = ((a - k) * b) / (a + b);
     if (rest <= 0) return null;
     return {
-      level: 2,
       body: `${x} can ${job} in ${a} days and ${y} in ${b} days. ${x} works alone for ${k} days and then ${y} joins. For how many days in all does the work go on?`,
       right: mixed(k * (a + b) + (a - k) * b, a + b) + " days",
       wrong: [mixed((a - k) * b, a + b) + " days", mixed(a * b, a + b) + " days", mixed(k * (a + b) + a * b, a + b) + " days"],
       steps: [
-        `${x} does ${mixed(k, a)} alone, leaving ${mixed(a - k, a)}.`,
+        `In ${k} days ${x} does ${k} × 1/${a} = ${mixed(k, a)} of the work, leaving ${mixed(a - k, a)}.`,
         `Together they do ${mixed(a + b, a * b)} a day, so the rest takes ${mixed((a - k) * b, a + b)} days.`,
         `Total = ${k} + ${mixed((a - k) * b, a + b)} = ${mixed(k * (a + b) + (a - k) * b, a + b)} days.`,
       ],
@@ -236,7 +233,6 @@ const workLeave: Maker[] = [
       t = top / (a + b);
     if (!Number.isInteger(t) || t <= d) return null;
     return {
-      level: 3,
       body: `${x} can ${job} in ${a} days and ${y} in ${b} days. They start together, but ${x} leaves ${d} days before the work is finished. In how many days is the work finished?`,
       right: t + " days",
       wrong: [mixed(b * (a - d), a + b) + " days", mixed(a * b, a + b) + " days", mixed(a * b + d * (a + b), a + b) + " days"],
@@ -249,32 +245,32 @@ const workLeave: Maker[] = [
   },
   (r) => {
     const [x, y] = people(r, 2),
-      [a, b] = pair(r),
+      // Pairs whose last day is only partly needed, in at least one order of starting.
+      [p, q] = r.pick([[12, 18], [10, 12], [8, 12], [9, 12], [12, 15], [18, 24], [8, 10], [10, 14], [15, 18]]),
+      [a, b] = r.int(0, 1) ? [p, q] : [q, p],
       [job] = r.pick(JOBS);
     // Alternate days, the first named starts; work counted in units of the common multiple.
     const L = (a * b) / gcd(a, b),
       ea = L / a,
       eb = L / b;
-    const cycles = Math.floor((L - 1) / (ea + eb));
-    let left = L - cycles * (ea + eb),
-      days = 2 * cycles,
-      num: number,
-      den: number;
-    if (left <= ea) [num, den] = [days * ea + left, ea];
-    else {
-      left -= ea;
-      days++;
-      [num, den] = [days * eb + left, eb];
-    }
+    const cycles = Math.floor((L - 1) / (ea + eb)),
+      rest = L - cycles * (ea + eb),
+      day = 2 * cycles + 1;
+    // The last day is only partly used: that is what this question is about.
+    if (rest === ea || rest === ea + eb) return null;
+    const [num, den] = rest < ea ? [(day - 1) * ea + rest, ea] : [day * eb + rest - ea, eb];
+    const units = (n: number) => (n === 1 ? "1 unit" : n + " units");
     return {
-      level: 3,
       body: `${x} can ${job} in ${a} days and ${y} in ${b} days. They work on alternate days, ${x} starting. In how many days is the work finished?`,
       right: mixed(num, den) + " days",
       wrong: [mixed(2 * a * b, a + b) + " days", mixed(a * b, a + b) + " days", 2 * cycles + 2 + " days"],
       steps: [
-        `Take the work as ${L} units: ${x} does ${ea} a day, ${y} does ${eb}.`,
-        `Each pair of days gives ${ea + eb} units; ${cycles} pairs give ${cycles * (ea + eb)}, leaving ${L - cycles * (ea + eb)}.`,
-        `Finishing the rest in turn gives ${mixed(num, den)} days in all.`,
+        `Take the work as ${L} units: ${x} does ${units(ea)} a day and ${y} does ${units(eb)}.`,
+        `One pair of days gives ${units(ea + eb)}. ${cycles} pairs (${2 * cycles} days) give ${cycles * (ea + eb)}, leaving ${units(rest)}.`,
+        ...(rest < ea
+          ? [`Day ${day} is ${x}'s turn. Only ${rest} of ${units(ea)} are needed: ${mixed(rest, ea)} of a day.`]
+          : [`Day ${day}: ${x} does ${units(ea)}, leaving ${units(rest - ea)}.`, `Day ${day + 1} is ${y}'s turn. Only ${rest - ea} of ${units(eb)} are needed: ${mixed(rest - ea, eb)} of a day.`]),
+        `In all: ${mixed(num, den)} days.`,
       ],
     };
   },
@@ -284,7 +280,6 @@ const workPipes: Maker[] = [
   (r) => {
     const [a, b] = pair(r);
     return {
-      level: 1,
       body: `Two pipes can fill a water tank in ${a} minutes and ${b} minutes. If both are opened together, in how many minutes will the empty tank be full?`,
       right: mixed(a * b, a + b) + " minutes",
       wrong: [(a + b) / 2 + " minutes", a + b + " minutes", Math.abs(a - b) + " minutes"],
@@ -296,7 +291,6 @@ const workPipes: Maker[] = [
       a = Math.min(p, q),
       b = Math.max(p, q);
     return {
-      level: 2,
       body: `A pipe fills a tank in ${a} minutes and a drain empties the full tank in ${b} minutes. Both are opened when the tank is empty. How long does it take to fill?`,
       right: mixed(a * b, b - a) + " minutes",
       wrong: [mixed(a * b, a + b) + " minutes", b - a + " minutes", a + b + " minutes"],
@@ -310,7 +304,6 @@ const workPipes: Maker[] = [
       together = (a * b) / (b - a);
     if (!Number.isInteger(together)) return null;
     return {
-      level: 2,
       body: `A pipe fills a tank in ${a} hours. Because of a leak in the bottom, it now takes ${together} hours. In how many hours would the leak alone empty the full tank?`,
       right: b + " hours",
       wrong: [together - a + " hours", together + a + " hours", mixed(a * together, a + together) + " hours"],
@@ -323,7 +316,6 @@ const workPipes: Maker[] = [
     const rest = ((a * b - k * (a + b)) * a) / (a * b);
     if (rest <= 0) return null;
     return {
-      level: 3,
       body: `Pipes A and B fill a tank in ${a} minutes and ${b} minutes. Both are opened together, and B is closed after ${k} minutes. In how many minutes in all is the tank full?`,
       right: mixed(k * b + a * b - k * (a + b), b) + " minutes",
       wrong: [mixed(a * b - k * (a + b), b) + " minutes", mixed(a * b, a + b) + " minutes", a + k + " minutes"],
@@ -342,13 +334,12 @@ const workPipes: Maker[] = [
     const num = a * b * c,
       den = b * c + a * c - a * b;
     return {
-      level: t ? 3 : 2,
       body: `Two pipes fill a cistern in ${a} hours and ${b} hours, and a third pipe empties it in ${c} hours. If all three are open, in how many hours does the empty cistern fill?`,
       right: mixed(num, den) + " hours",
       wrong: [mixed(a * b * c, b * c + a * c + a * b) + " hours", mixed(a * b, a + b) + " hours", mixed(a + b + c, 3) + " hours"],
       steps: [
         `Add the inlets and subtract the outlet: 1/${a} + 1/${b} − 1/${c}.`,
-        `= ${mixed(den, num)} of the cistern an hour.`,
+        `Net part filled in one hour = ${mixed(den, num)}.`,
         `Time = ${mixed(num, den)} hours.`,
       ],
     };
@@ -362,7 +353,6 @@ const workDays: Maker[] = [
       n = r.pick([4, 5, 15, 18, 24, 30].filter((n) => n !== m && (m * d) % n === 0));
     if (!n) return null;
     return {
-      level: 1,
       body: `${m} workers can finish a job in ${d} days. Working at the same rate, how many days will ${n} workers take?`,
       right: (m * d) / n + " days",
       wrong: [mixed(d * n, m) + " days", d + (m - n) + " days", d + " days"],
@@ -378,7 +368,6 @@ const workDays: Maker[] = [
     const total = m * d * h;
     if (total % (n * k)) return null;
     return {
-      level: 2,
       body: `${m} workers, working ${h} hours a day, finish a job in ${d} days. In how many days will ${n} workers finish it working ${k} hours a day?`,
       right: total / (n * k) + " days",
       wrong: [mixed(m * d * k, n * h) + " days", mixed(m * d, n) + " days", mixed(n * d * k, m * h) + " days"],
@@ -391,7 +380,6 @@ const workDays: Maker[] = [
       b = r.pick([24, 30, 36, 40, 48, 60, 75].filter((b) => (b * 100) % (100 + p) === 0));
     const [job] = r.pick(JOBS);
     return {
-      level: 2,
       body: `${y} can ${job} in ${b} days. ${x} is ${p}% more efficient than ${y}. How many days does ${x} need?`,
       right: (b * 100) / (100 + p) + " days",
       wrong: [mixed(b * (100 - p), 100) + " days", mixed(b * (100 + p), 100) + " days", b - Math.round(p / 5) + " days"],
@@ -404,7 +392,6 @@ const workDays: Maker[] = [
       t = r.pick([6, 9, 12, 15, 18]);
     const [job] = r.pick(JOBS);
     return {
-      level: 3,
       body: `${x} works ${k} times as fast as ${y}. Together they ${job} in ${t} days. How many days would ${y} take alone?`,
       right: t * (k + 1) + " days",
       wrong: [t * k + " days", mixed(t * (k + 1), k) + " days", t * (k + 2) + " days"],
@@ -419,7 +406,6 @@ const workDays: Maker[] = [
     const left = m * (d - k);
     if (left % (m + more)) return null;
     return {
-      level: 3,
       body: `A contractor has ${m} workers who can finish a road in ${d} days. After ${k} days, ${more} more workers join. In how many more days is the road finished?`,
       right: left / (m + more) + " days",
       wrong: [mixed(m * d, m + more) + " days", d - k + " days", mixed(m * d, m + more) + " days", mixed(left, more) + " days"],
@@ -437,15 +423,15 @@ const ratioShare: Maker[] = [
       b = a + r.int(1, 4),
       unit = r.pick([100, 150, 200, 250, 400, 500]),
       total = (a + b) * unit;
+    if (gcd(a, b) > 1) return null;
     const X = hi ? HINDI_NAMES[x] : x,
       Y = hi ? HINDI_NAMES[y] : y;
     return {
-      level: 1,
       body: hi
         ? `${rupees(total)} को ${X} और ${Y} में ${a} : ${b} के अनुपात में बाँटा गया। ${X} को कितने रुपये मिले?`
         : `${rupees(total)} is divided between ${X} and ${Y} in the ratio ${a} : ${b}. How much does ${X} get?`,
       right: rupees(a * unit),
-      wrong: [rupees(b * unit), rupees(Math.round(total / a)), rupees(Math.round((total * a) / b))],
+      wrong: [rupees(b * unit), rupees(unit), rupees((b - a) * unit)],
       steps: hi
         ? [`कुल भाग = ${a} + ${b} = ${a + b}; एक भाग = ${rupees(unit)}।`, `${X} का हिस्सा = ${a} × ${rupees(unit)} = ${rupees(a * unit)}।`]
         : [`Parts = ${a} + ${b} = ${a + b}; one part = ${rupees(unit)}.`, `${X} gets ${a} × ${rupees(unit)} = ${rupees(a * unit)}.`],
@@ -461,12 +447,11 @@ const ratioShare: Maker[] = [
     const X = hi ? HINDI_NAMES[x] : x,
       Y = hi ? HINDI_NAMES[y] : y;
     return {
-      level: 2,
       body: hi
         ? `${X} और ${Y} की मासिक बचत का अनुपात ${a} : ${b} है। ${Y} की बचत ${X} से ${rupees(gap)} अधिक है। दोनों की कुल बचत कितनी है?`
         : `The monthly savings of ${X} and ${Y} are in the ratio ${a} : ${b}. ${Y} saves ${rupees(gap)} more than ${X}. What do they save together?`,
       right: rupees((a + b) * unit),
-      wrong: [rupees(b * unit), rupees(Math.round((gap * (a + b)) / b)), rupees(gap * (a + b))],
+      wrong: [rupees(b * unit), rupees(gap * 2), rupees(gap * (a + b))],
       steps: hi
         ? [`अंतर = ${b} − ${a} = ${b - a} भाग = ${rupees(gap)}, इसलिए एक भाग = ${rupees(unit)}।`, `कुल = ${a + b} × ${rupees(unit)} = ${rupees((a + b) * unit)}।`]
         : [`The difference is ${b} − ${a} = ${b - a} parts = ${rupees(gap)}, so one part = ${rupees(unit)}.`, `Total = ${a + b} × ${rupees(unit)} = ${rupees((a + b) * unit)}.`],
@@ -480,12 +465,11 @@ const ratioShare: Maker[] = [
       unit = r.pick([20, 50, 100]),
       total = sum * unit;
     return {
-      level: 3,
       body: hi
         ? `${names[0]} : ${names[1]} = ${a} : ${b} और ${names[1]} : ${names[2]} = ${c} : ${d} के अनुपात में ${rupees(total)} बाँटे गए। ${names[2]} को कितने रुपये मिले?`
         : `${rupees(total)} is shared so that ${names[0]} : ${names[1]} = ${a} : ${b} and ${names[1]} : ${names[2]} = ${c} : ${d}. How much does ${names[2]} get?`,
       right: rupees(parts[2] * unit),
-      wrong: [rupees(Math.round((total * d) / (a + b + d))), rupees(parts[1] * unit), rupees(parts[0] * unit)],
+      wrong: [rupees(d * unit), rupees(parts[1] * unit), rupees(parts[0] * unit)],
       steps: hi
         ? [`${names[1]} को दोनों में बराबर करें: अनुपात = ${parts[0]} : ${parts[1]} : ${parts[2]}।`, `कुल भाग = ${sum}; एक भाग = ${rupees(unit)}।`, `${names[2]} = ${parts[2]} × ${rupees(unit)} = ${rupees(parts[2] * unit)}।`]
         : [`Make ${names[1]} the same in both: ${parts[0]} : ${parts[1]} : ${parts[2]}.`, `Total parts = ${sum}; one part = ${rupees(unit)}.`, `${names[2]} = ${parts[2]} × ${rupees(unit)} = ${rupees(parts[2] * unit)}.`],
@@ -501,12 +485,11 @@ const ratioShare: Maker[] = [
       unit = r.pick([50, 100, 150]),
       total = sum * unit;
     return {
-      level: 3,
       body: hi
-        ? `${rupees(total)} को तीन मित्रों में ऐसे बाँटा गया कि ${names[0]} के हिस्से का ${a} गुना, ${names[1]} के हिस्से का ${b} गुना और ${names[2]} के हिस्से का ${c} गुना बराबर हैं। ${names[0]} का हिस्सा कितना है?`
+        ? `${rupees(total)} को तीन मित्रों में ऐसे बाँटा गया कि ${names[0]} के हिस्से का ${a} गुना, ${names[1]} के हिस्से का ${b} गुना और ${names[2]} के हिस्से का ${c} गुना आपस में बराबर हों। ${names[0]} का हिस्सा कितना है?`
         : `${rupees(total)} is shared among three friends so that ${a} times ${names[0]}'s share, ${b} times ${names[1]}'s share and ${c} times ${names[2]}'s share are equal. What is ${names[0]}'s share?`,
       right: rupees(parts[0] * unit),
-      wrong: [rupees(Math.round((total * a) / (a + b + c))), rupees(parts[1] * unit), rupees(parts[2] * unit)],
+      wrong: [rupees(a * unit), rupees(parts[1] * unit), rupees(parts[2] * unit)],
       steps: hi
         ? [`तीनों गुणनफल = ${L} मानें: हिस्से ${parts[0]} : ${parts[1]} : ${parts[2]}।`, `एक भाग = ${rupees(total)} ÷ ${sum} = ${rupees(unit)}।`, `${names[0]} = ${parts[0]} × ${rupees(unit)} = ${rupees(parts[0] * unit)}।`]
         : [`Call each product ${L}: the shares are ${parts[0]} : ${parts[1]} : ${parts[2]}.`, `One part = ${rupees(total)} ÷ ${sum} = ${rupees(unit)}.`, `${names[0]} = ${parts[0]} × ${rupees(unit)} = ${rupees(parts[0] * unit)}.`],
@@ -517,12 +500,11 @@ const ratioShare: Maker[] = [
       [a, b, c] = r.pick([[2, 3, 4], [5, 3, 2], [4, 5, 1], [3, 2, 5], [6, 3, 2]]),
       value = (a + 2 * b + 5 * c) * k;
     return {
-      level: 3,
       body: hi
         ? `एक गुल्लक में ₹1, ₹2 और ₹5 के सिक्के ${a} : ${b} : ${c} के अनुपात में हैं और उनका कुल मूल्य ${rupees(value)} है। ₹5 के सिक्के कितने हैं?`
         : `A money box holds ₹1, ₹2 and ₹5 coins in the ratio ${a} : ${b} : ${c}, worth ${rupees(value)} in all. How many ₹5 coins are there?`,
       right: String(c * k),
-      wrong: [String(Math.round((value * c) / (a + b + c) / 5)), String(b * k), String(a * k)],
+      wrong: [String(k), String(b * k), String(a * k)],
       steps: hi
         ? [`सिक्के ${a}k, ${b}k, ${c}k मानें।`, `मूल्य = ${a}k + ${2 * b}k + ${5 * c}k = ${a + 2 * b + 5 * c}k = ${rupees(value)}, इसलिए k = ${k}।`, `₹5 के सिक्के = ${c} × ${k} = ${c * k}।`]
         : [`Let the coins be ${a}k, ${b}k and ${c}k.`, `Value = ${a}k + ${2 * b}k + ${5 * c}k = ${a + 2 * b + 5 * c}k = ${rupees(value)}, so k = ${k}.`, `₹5 coins = ${c} × ${k} = ${c * k}.`],
@@ -537,13 +519,13 @@ const ratioChange: Maker[] = [
       k = r.int(4, 15),
       total = (a + b) * k,
       city = hi ? r.pick(HINDI_CITIES) : r.pick(CITIES);
+    if (gcd(a, b) > 1) return null;
     return {
-      level: 1,
       body: hi
         ? `${city} के एक स्कूल की कक्षा में लड़कों और लड़कियों का अनुपात ${a} : ${b} है और कुल ${total} विद्यार्थी हैं। लड़कियाँ कितनी हैं?`
         : `In a class at a school in ${city}, boys and girls are in the ratio ${a} : ${b} and there are ${total} students. How many are girls?`,
       right: String(b * k),
-      wrong: [String(a * k), String(Math.round(total / b)), String(Math.round((total * a) / b))],
+      wrong: [String(a * k), String(k), String((b - a) * k)],
       steps: hi ? [`एक भाग = ${total} ÷ ${a + b} = ${k}।`, `लड़कियाँ = ${b} × ${k} = ${b * k}।`] : [`One part = ${total} ÷ ${a + b} = ${k}.`, `Girls = ${b} × ${k} = ${b * k}.`],
     };
   },
@@ -557,9 +539,8 @@ const ratioChange: Maker[] = [
       g = gcd(p, q),
       c = p / g,
       d = q / g;
-    if (c > 15 || d > 15) return null;
+    if (c > 15 || d > 15 || gcd(a, b) > 1) return null;
     return {
-      level: 2,
       body: hi
         ? `दो संख्याओं का अनुपात ${a} : ${b} है। दोनों में ${add} जोड़ने पर अनुपात ${c} : ${d} हो जाता है। बड़ी संख्या क्या है?`
         : `Two numbers are in the ratio ${a} : ${b}. When ${add} is added to each, the ratio becomes ${c} : ${d}. What is the larger number?`,
@@ -581,11 +562,10 @@ const ratioChange: Maker[] = [
       g = gcd(p, q),
       c = p / g,
       d = q / g;
-    if (c > 15 || d > 15) return null;
+    if (c > 15 || d > 15 || gcd(a, b) > 1) return null;
     const X = hi ? HINDI_NAMES[x] : x,
       Y = hi ? HINDI_NAMES[y] : y;
     return {
-      level: 2,
       body: hi
         ? `${X} और ${Y} की वर्तमान आयु का अनुपात ${a} : ${b} है। ${n} वर्ष बाद यह अनुपात ${c} : ${d} होगा। ${Y} की वर्तमान आयु क्या है?`
         : `The present ages of ${X} and ${Y} are in the ratio ${a} : ${b}. After ${n} years the ratio will be ${c} : ${d}. What is ${Y}'s present age?`,
@@ -597,7 +577,7 @@ const ratioChange: Maker[] = [
     };
   },
   (r, hi) => {
-    const [a, b, c, d] = r.pick([[4, 1, 2, 1], [5, 1, 5, 3], [3, 1, 3, 2], [7, 2, 7, 4], [5, 2, 5, 4], [7, 3, 1, 1]]),
+    const [a, b, c, d] = r.pick([[4, 1, 2, 1], [5, 1, 5, 3], [3, 1, 3, 2], [7, 2, 7, 4], [5, 2, 5, 4], [7, 3, 7, 5]]),
       k = r.int(4, 12),
       total = (a + b) * k,
       milk = a * k,
@@ -606,9 +586,8 @@ const ratioChange: Maker[] = [
     if (!Number.isInteger(add) || add <= 0) return null;
     const unit = hi ? " लीटर" : " litres";
     return {
-      level: 3,
       body: hi
-        ? `${total} लीटर के घोल में दूध और पानी का अनुपात ${a} : ${b} है। कितना पानी मिलाने पर यह अनुपात ${c} : ${d} हो जाएगा?`
+        ? `${total} लीटर के मिश्रण में दूध और पानी का अनुपात ${a} : ${b} है। कितना पानी मिलाने पर यह अनुपात ${c} : ${d} हो जाएगा?`
         : `${total} litres of a mixture has milk and water in the ratio ${a} : ${b}. How much water must be added to make the ratio ${c} : ${d}?`,
       right: add + unit,
       wrong: [water + add, Math.round((total * d) / (c + d)), Math.abs(d - b) * k].map((v) => v + unit),
@@ -628,12 +607,11 @@ const ratioChange: Maker[] = [
     if (!(x > 0) || !(y > 0) || !Number.isInteger(x) || !Number.isInteger(y)) return null;
     const [p, q] = people(r, 2).map((n) => (hi ? HINDI_NAMES[n] : n));
     return {
-      level: 3,
       body: hi
-        ? `${p} और ${q} की आय का अनुपात ${a} : ${b} और खर्च का अनुपात ${c} : ${d} है। दोनों ${rupees(s)} बचाते हैं। ${p} की आय कितनी है?`
+        ? `${p} और ${q} की आय का अनुपात ${a} : ${b} और खर्च का अनुपात ${c} : ${d} है। दोनों में से प्रत्येक ${rupees(s)} बचाता है। ${p} की आय कितनी है?`
         : `The incomes of ${p} and ${q} are in the ratio ${a} : ${b} and their spending in the ratio ${c} : ${d}. Each saves ${rupees(s)}. What is ${p}'s income?`,
       right: rupees(a * x),
-      wrong: [rupees(b * x), rupees(c * y), rupees(a * s)],
+      wrong: [rupees(b * x), rupees(c * y), rupees(a * s), rupees(x), rupees(a * x + s)],
       steps: hi
         ? [`आय ${a}x, ${b}x और खर्च ${c}y, ${d}y मानें।`, `${a}x − ${c}y = ${s} और ${b}x − ${d}y = ${s}।`, `हल करने पर x = ${x}, इसलिए ${p} की आय = ${rupees(a * x)}।`]
         : [`Let incomes be ${a}x, ${b}x and spending ${c}y, ${d}y.`, `${a}x − ${c}y = ${s} and ${b}x − ${d}y = ${s}.`, `Solving, x = ${x}, so ${p}'s income is ${rupees(a * x)}.`],
@@ -650,7 +628,6 @@ const averageBasic: Maker[] = [
       values = r.mix(offsets.map((o) => o + mean)),
       city = hi ? r.pick(HINDI_CITIES) : r.pick(CITIES);
     return {
-      level: 1,
       body: hi
         ? `${city} की एक दुकान में पाँच दिनों में ${values.join(", ")} पैकेट बिके। प्रतिदिन औसत बिक्री कितनी रही?`
         : `A shop in ${city} sold ${values.join(", ")} packets on five days. What was the average daily sale?`,
@@ -666,7 +643,6 @@ const averageBasic: Maker[] = [
       removed = n * mean - (n - 1) * (mean + change);
     if (removed <= 0) return null;
     return {
-      level: 2,
       body: hi
         ? `${n} संख्याओं का औसत ${mean} है। एक संख्या हटाने पर बाकी संख्याओं का औसत ${mean + change} हो जाता है। हटाई गई संख्या क्या है?`
         : `The average of ${n} numbers is ${mean}. When one number is removed, the average of the rest is ${mean + change}. Which number was removed?`,
@@ -685,7 +661,6 @@ const averageBasic: Maker[] = [
     const top = a * x + b * y;
     if (top % (a + b)) return null;
     return {
-      level: 2,
       body: hi
         ? `एक कक्षा के ${a} विद्यार्थियों का औसत अंक ${x} और दूसरी कक्षा के ${b} विद्यार्थियों का औसत अंक ${y} है। सभी विद्यार्थियों का औसत अंक क्या है?`
         : `${a} students of one section average ${x} marks and ${b} students of another average ${y} marks. What is the average of all of them?`,
@@ -705,7 +680,6 @@ const averageBasic: Maker[] = [
     const middle = k * first + k * last - n * all;
     if (middle <= 0 || middle === all) return null;
     return {
-      level: 3,
       body: hi
         ? `${n} संख्याओं का औसत ${all} है। पहली ${k} संख्याओं का औसत ${first} और आखिरी ${k} संख्याओं का औसत ${last} है। ${k}वीं संख्या क्या है?`
         : `The average of ${n} numbers is ${all}. The first ${k} average ${first} and the last ${k} average ${last}. What is number ${k} in the list?`,
@@ -723,15 +697,14 @@ const averageBasic: Maker[] = [
       teacher = mean + rise * (n + 1);
     const unit = hi ? " वर्ष" : " years";
     return {
-      level: 2,
       body: hi
         ? `${n} विद्यार्थियों की औसत आयु ${mean} वर्ष है। शिक्षक की आयु जोड़ने पर औसत ${rise} वर्ष बढ़ जाता है। शिक्षक की आयु क्या है?`
         : `The average age of ${n} students is ${mean} years. With the teacher's age included, the average rises by ${rise} year. How old is the teacher?`,
       right: teacher + unit,
       wrong: [mean + rise, mean + n, teacher + rise * n].map((v) => v + unit),
       steps: hi
-        ? [`विद्यार्थियों का कुल = ${n} × ${mean} = ${n * mean}।`, `शिक्षक सहित कुल = ${n + 1} × ${mean + rise} = ${(n + 1) * (mean + rise)}।`, `अंतर = ${teacher} वर्ष।`]
-        : [`Students total = ${n} × ${mean} = ${n * mean}.`, `With the teacher = ${n + 1} × ${mean + rise} = ${(n + 1) * (mean + rise)}.`, `Difference = ${teacher} years.`],
+        ? [`विद्यार्थियों का कुल = ${n} × ${mean} = ${n * mean}।`, `शिक्षक सहित कुल = ${n + 1} × ${mean + rise} = ${(n + 1) * (mean + rise)}।`, `शिक्षक की आयु = ${(n + 1) * (mean + rise)} − ${n * mean} = ${teacher} वर्ष।`]
+        : [`Students total = ${n} × ${mean} = ${n * mean}.`, `With the teacher = ${n + 1} × ${mean + rise} = ${(n + 1) * (mean + rise)}.`, `The teacher's age = ${(n + 1) * (mean + rise)} − ${n * mean} = ${teacher} years.`],
     };
   },
 ];
@@ -745,7 +718,6 @@ const averageChange: Maker[] = [
     if (!Number.isInteger(now)) return null;
     const unit = hi ? " किग्रा" : " kg";
     return {
-      level: 2,
       body: hi
         ? `${n} लोगों के समूह में ${old} किग्रा वाले एक व्यक्ति की जगह नया व्यक्ति आता है और औसत वज़न ${rise} किग्रा बढ़ जाता है। नए व्यक्ति का वज़न क्या है?`
         : `In a group of ${n} people, a person weighing ${old} kg is replaced by a newcomer and the average weight rises by ${rise} kg. What does the newcomer weigh?`,
@@ -764,7 +736,6 @@ const averageChange: Maker[] = [
       score = before + rise * n;
     const X = hi ? HINDI_NAMES[x] : x;
     return {
-      level: 3,
       body: hi
         ? `${n}वीं पारी में ${score} रन बनाने से ${X} का औसत ${rise} रन बढ़ जाता है। ${n}वीं पारी के बाद औसत क्या है?`
         : `${X} scores ${score} runs in innings number ${n}, and the average goes up by ${rise} runs. What is the average after that innings?`,
@@ -783,12 +754,11 @@ const averageChange: Maker[] = [
     const fixed = mean + (right - wrong) / n;
     if (wrong <= 0 || !Number.isInteger(fixed * 2)) return null;
     return {
-      level: 2,
       body: hi
-        ? `${n} विद्यार्थियों का औसत अंक ${mean} निकाला गया। बाद में पता चला कि एक विद्यार्थी के ${right} की जगह ${wrong} लिख दिए गए थे। सही औसत क्या है?`
+        ? `${n} विद्यार्थियों का औसत अंक ${mean} निकाला गया। बाद में पता चला कि एक विद्यार्थी के ${right} की जगह ${wrong} अंक लिख दिए गए थे। सही औसत क्या है?`
         : `The average marks of ${n} students came to ${mean}. It was then found that one student's ${right} had been entered as ${wrong}. What is the correct average?`,
       right: String(fixed),
-      wrong: [String(mean - (right - wrong) / n), String(mean + right - wrong), String(mean + (right - wrong) / (n - 1)).slice(0, 5)],
+      wrong: [String(mean - (right - wrong) / n), String(mean + right - wrong), String(fixed + (right - wrong) / n)],
       steps: hi
         ? [`कुल में अंतर = ${right} − ${wrong} = ${right - wrong}।`, `औसत में अंतर = ${right - wrong} ÷ ${n} = ${(right - wrong) / n}।`, `सही औसत = ${fixed}।`]
         : [`The total is off by ${right} − ${wrong} = ${right - wrong}.`, `The average is off by ${right - wrong} ÷ ${n} = ${(right - wrong) / n}.`, `Correct average = ${fixed}.`],
@@ -796,21 +766,21 @@ const averageChange: Maker[] = [
   },
   (r, hi) => {
     const n = r.pick([5, 6, 7, 8]),
-      mean = r.int(20, 30),
-      fall = r.pick([1, 2]),
+      mean = r.int(24, 30),
+      fall = 1,
       joins = mean - fall * (n + 1);
-    if (joins <= 0) return null;
+    // A player of a team is not a child of seven.
+    if (joins < 17) return null;
     const unit = hi ? " वर्ष" : " years";
     return {
-      level: 2,
       body: hi
-        ? `एक टीम के ${n} खिलाड़ियों की औसत आयु ${mean} वर्ष है। एक नया खिलाड़ी आने पर औसत ${fall} वर्ष घट जाता है। नए खिलाड़ी की आयु क्या है?`
+        ? `एक टीम के ${n} खिलाड़ियों की औसत आयु ${mean} वर्ष है। नए खिलाड़ी के आने पर औसत आयु ${fall} वर्ष घट जाती है। नए खिलाड़ी की आयु क्या है?`
         : `The average age of ${n} players in a team is ${mean} years. When one more player joins, the average falls by ${fall} year${fall > 1 ? "s" : ""}. How old is the new player?`,
       right: joins + unit,
       wrong: [mean - fall, mean - fall * n, mean + fall * (n + 1)].map((v) => v + unit),
       steps: hi
-        ? [`पहले कुल = ${n} × ${mean} = ${n * mean}।`, `अब कुल = ${n + 1} × ${mean - fall} = ${(n + 1) * (mean - fall)}।`, `नया खिलाड़ी = ${joins} वर्ष।`]
-        : [`Old total = ${n} × ${mean} = ${n * mean}.`, `New total = ${n + 1} × ${mean - fall} = ${(n + 1) * (mean - fall)}.`, `New player = ${joins} years.`],
+        ? [`पहले कुल = ${n} × ${mean} = ${n * mean}।`, `अब कुल = ${n + 1} × ${mean - fall} = ${(n + 1) * (mean - fall)}।`, `नए खिलाड़ी की आयु = ${(n + 1) * (mean - fall)} − ${n * mean} = ${joins} वर्ष।`]
+        : [`Old total = ${n} × ${mean} = ${n * mean}.`, `New total = ${n + 1} × ${mean - fall} = ${(n + 1) * (mean - fall)}.`, `The new player's age = ${(n + 1) * (mean - fall)} − ${n * mean} = ${joins} years.`],
     };
   },
   (r, hi) => {
@@ -822,7 +792,6 @@ const averageChange: Maker[] = [
       others = top / (overall - a);
     if (b <= overall || !Number.isInteger(others) || others === m) return null;
     return {
-      level: 3,
       body: hi
         ? `एक दफ़्तर के ${m} अधिकारियों का औसत वेतन ${rupees(b * 1000)}, बाकी कर्मचारियों का ${rupees(a * 1000)} और सभी का ${rupees(overall * 1000)} है। बाकी कर्मचारी कितने हैं?`
         : `In an office the ${m} officers average ${rupees(b * 1000)}, the other workers average ${rupees(a * 1000)}, and everyone together averages ${rupees(overall * 1000)}. How many other workers are there?`,
@@ -842,7 +811,6 @@ const percentChange: Maker[] = [
     const price = r.int(4, 40) * 100,
       p = r.pick([5, 10, 15, 20, 25]);
     return {
-      level: 1,
       body: `The price of a ceiling fan in ${r.pick(CITIES)} is ${rupees(price)}. It rises by ${p}%. What is the new price?`,
       right: rupees((price * (100 + p)) / 100),
       wrong: [rupees(price + p), rupees((price * (100 - p)) / 100), rupees((price * p) / 100)],
@@ -856,7 +824,6 @@ const percentChange: Maker[] = [
     if (!Number.isInteger(net) || net === 0) return null;
     const word = (v: number) => Math.abs(v) + "% " + (v > 0 ? "increase" : "decrease");
     return {
-      level: 2,
       body: `A shop in ${r.pick(CITIES)} raises the price of a mixer by ${up}% and later offers ${down}% off the new price. What is the net change?`,
       right: word(net),
       wrong: [word(up - down || 5), word(-net), word(net + (up * down) / 100)],
@@ -870,7 +837,6 @@ const percentChange: Maker[] = [
       final = (price * (100 + up) * (100 - down)) / 10000;
     if (!Number.isInteger(final)) return null;
     return {
-      level: 3,
       body: `A rent was raised by ${up}% and then lowered by ${down}% of the raised amount. It is now ${rupees(final)}. What was it at first?`,
       right: rupees(price),
       wrong: [rupees(Math.round((final * (100 - up + down)) / 100)), rupees(Math.round((final * 100) / (100 + up - down))), rupees(Math.round((final * (100 + down) * (100 - up)) / 10000))],
@@ -882,11 +848,10 @@ const percentChange: Maker[] = [
       back = (p * 100) / (100 + p),
       fraction = mixed(100 * p, 100 + p) + "%";
     return {
-      level: 2,
       body: `The price of onions at a market in ${r.pick(CITIES)} rises by ${p}%. By what percent must it now fall to return to the old price?`,
       right: fraction,
       wrong: [p + "%", mixed(100 * p, 100 - p) + "%", Math.round(back) + 5 + "%"],
-      steps: [`Take ₹100: the new price is ₹${100 + p}.`, `Fall needed = ₹${p} on ₹${100 + p}.`, `= ${p}/${100 + p} × 100 = ${fraction}.`],
+      steps: [`Take ₹100: the new price is ₹${100 + p}.`, `Fall needed = ₹${p} on ₹${100 + p}.`, `Fall percent = ${p}/${100 + p} × 100 = ${fraction}.`],
     };
   },
   (r) => {
@@ -896,7 +861,6 @@ const percentChange: Maker[] = [
       after = (base * (100 + a) * (100 + b)) / 10000;
     if (!Number.isInteger(after)) return null;
     return {
-      level: 2,
       body: `A town had ${inr(base)} people. The number rose by ${a}% in the first year and by ${b}% in the second. How many live there now?`,
       right: inr(after),
       wrong: [inr((base * (100 + a + b)) / 100), inr((base * (100 + a)) / 100), inr((base * (100 + b)) / 100)],
@@ -911,7 +875,6 @@ const percentCompare: Maker[] = [
       p = r.pick([20, 25, 50, 60]),
       less = mixed(100 * p, 100 + p) + "%";
     return {
-      level: 2,
       body: `${x} earns ${p}% more than ${y}. By what percent does ${y} earn less than ${x}?`,
       right: less,
       wrong: [p + "%", mixed(100 * p, 100 - p) + "%", 100 - p + "%"],
@@ -927,7 +890,6 @@ const percentCompare: Maker[] = [
       over = ((high - pass) * max) / 100;
     const [x, y] = people(r, 2);
     return {
-      level: 3,
       body: `${x} scores ${got}% in a test and misses the pass mark by ${short} marks. The pass mark is ${pass}%. ${y} scores ${high}% in the same test. By how many marks does ${y} clear the pass mark?`,
       right: String(over),
       wrong: [String((high * max) / 100), String(((high - got) * max) / 100), String(high - pass)],
@@ -939,7 +901,6 @@ const percentCompare: Maker[] = [
       total = r.int(4, 30) * 500,
       margin = ((2 * win - 100) * total) / 100;
     return {
-      level: 2,
       body: `In an election with two candidates, the winner got ${win}% of the votes and won by ${inr(margin)} votes. How many votes were cast in all?`,
       right: inr(total),
       wrong: [inr(Math.round((margin * 100) / win)), inr(Math.round((margin * 100) / (100 - win))), inr(Math.round((margin * 100) / (win - 50)))],
@@ -953,7 +914,6 @@ const profit: Maker[] = [
     const cp = r.int(4, 40) * 50,
       p = r.pick([10, 12, 20, 25, 30]);
     return {
-      level: 1,
       body: `A shopkeeper in ${r.pick(CITIES)} buys a school bag for ${rupees(cp)} and sells it at a profit of ${p}%. What is the selling price?`,
       right: rupees((cp * (100 + p)) / 100),
       wrong: [rupees(cp + p), rupees((cp * (100 - p)) / 100), rupees((cp * p) / 100)],
@@ -967,7 +927,6 @@ const profit: Maker[] = [
       net = ((100 + mark) * (100 - off)) / 100 - 100;
     if (!Number.isInteger(net) || net <= 0) return null;
     return {
-      level: 2,
       body: `A trader marks goods that cost ${rupees(cp)} at ${mark}% above cost and then allows a ${off}% discount. What is the profit percent?`,
       right: net + "%",
       wrong: [mark - off + "%", mark + "%", net + (mark * off) / 100 + "%"],
@@ -981,7 +940,6 @@ const profit: Maker[] = [
       sp = (cp * (100 - loss)) / 100,
       want = (cp * (100 + gain)) / 100;
     return {
-      level: 3,
       body: `By selling a cycle for ${rupees(sp)}, a dealer loses ${loss}%. At what price must it be sold to gain ${gain}%?`,
       right: rupees(want),
       wrong: [rupees((sp * (100 + gain)) / 100), rupees((sp * (100 + gain + loss)) / 100), rupees(cp)],
@@ -996,7 +954,6 @@ const profit: Maker[] = [
       c2 = (sp * 100) / (100 - p),
       loss = c1 + c2 - 2 * sp;
     return {
-      level: 3,
       body: `Two chairs are sold for ${rupees(sp)} each, one at a ${p}% gain and the other at a ${p}% loss. What is the overall result?`,
       right: "Loss of " + rupees(loss),
       wrong: ["No profit, no loss", "Profit of " + rupees(loss), "Loss of " + rupees((sp * 2 * p) / 100)],
@@ -1011,7 +968,6 @@ const profit: Maker[] = [
       cp = (sp * 100) / (100 + gain);
     if (!Number.isInteger(cp)) return null;
     return {
-      level: 2,
       body: `After a ${off}% discount on the marked price of ${rupees(mp)}, a shopkeeper still gains ${gain}%. What did the article cost him?`,
       right: rupees(cp),
       wrong: [rupees((sp * (100 - gain)) / 100), rupees((mp * (100 - off - gain)) / 100), rupees(Math.round((mp * 100) / (100 + gain)))],
@@ -1026,11 +982,10 @@ const interest: Maker[] = [
       rate = r.pick([5, 6, 8, 10, 12]),
       t = r.int(2, 5);
     return {
-      level: 1,
       body: `What is the simple interest on ${rupees(p)} at ${rate}% a year for ${t} years?`,
       right: rupees((p * rate * t) / 100),
       wrong: [rupees((p * rate) / 100), rupees(p + (p * rate * t) / 100), rupees((p * t) / 100)],
-      steps: [`SI = P × R × T ÷ 100.`, `= ${rupees(p)} × ${rate} × ${t} ÷ 100 = ${rupees((p * rate * t) / 100)}.`],
+      steps: [`SI = P × R × T ÷ 100.`, `SI = ${rupees(p)} × ${rate} × ${t} ÷ 100 = ${rupees((p * rate * t) / 100)}.`],
     };
   },
   (r) => {
@@ -1041,7 +996,6 @@ const interest: Maker[] = [
       A = p + (p * rate * a) / 100,
       B = p + (p * rate * b) / 100;
     return {
-      level: 3,
       body: `A sum at simple interest becomes ${rupees(A)} in ${a} years and ${rupees(B)} in ${b} years. What is the sum?`,
       right: rupees(p),
       wrong: [rupees(B - A), rupees(A - (B - A)), rupees(A - ((B - A) / 2) * 2)],
@@ -1054,7 +1008,6 @@ const interest: Maker[] = [
       t = r.int(2, 4),
       A = p + (p * rate * t) / 100;
     return {
-      level: 2,
       body: `At what yearly rate of simple interest will ${rupees(p)} grow to ${rupees(A)} in ${t} years?`,
       right: rate + "%",
       wrong: [mixed(A * 100, p * t) + "%", (A - p) / t / 100 + "%", rate * t + "%"],
@@ -1071,7 +1024,6 @@ const series: Maker[] = [
       d = r.int(4, 13),
       t = Array.from({ length: 6 }, (_, i) => a + i * d);
     return {
-      level: 1,
       body: `Find the next number: ${t.slice(0, 5).join(", ")}, ?`,
       right: String(t[5]),
       wrong: [String(t[5] + 2), String(t[5] - 1), String(t[4] + d + d)],
@@ -1084,7 +1036,6 @@ const series: Maker[] = [
       grow = r.int(2, 5);
     for (let i = 0; i < 5; i++) t.push(t[i] + first + grow * i);
     return {
-      level: 2,
       body: `Find the next number: ${t.slice(0, 5).join(", ")}, ?`,
       right: String(t[5]),
       wrong: [String(t[4] + first + grow * 3), String(t[5] + grow), String(t[4] + t[3] - t[2])],
@@ -1098,7 +1049,6 @@ const series: Maker[] = [
     for (let i = 0; i < 5; i++) t.push(t[i] * k + c);
     const sign = c < 0 ? "− " + -c : "+ " + c;
     return {
-      level: 2,
       body: `Find the next number: ${t.slice(0, 5).join(", ")}, ?`,
       right: String(t[5]),
       wrong: [String(t[4] * k), String(t[5] - 2 * c), String(2 * t[4] - t[3])],
@@ -1112,7 +1062,6 @@ const series: Maker[] = [
       e = r.int(4, 8);
     const t = [a, b, a + d, b - e, a + 2 * d, b - 2 * e, a + 3 * d, b - 3 * e];
     return {
-      level: 3,
       body: `Find the next number: ${t.slice(0, 7).join(", ")}, ?`,
       right: String(t[7]),
       wrong: [String(a + 4 * d), String(t[6] + d), String(b - 4 * e)],
@@ -1126,7 +1075,7 @@ const series: Maker[] = [
 const pos = (c: string) => c.charCodeAt(0) - 64;
 const chr = (n: number) => String.fromCharCode(65 + ((((n - 1) % 26) + 26) % 26));
 const places = (k: number) => (k === 1 ? "1 place" : k + " places");
-const WORDS = ["TABLE", "CHAIR", "PLANT", "MANGO", "RIVER", "CLOCK", "BREAD", "TIGER", "HOUSE", "LIGHT", "PAPER", "STONE", "CLOUD", "TRAIN", "SPOON", "BRUSH", "GRAPE", "SHIRT"];
+const WORDS = ["TABLE", "CHAIR", "PLANT", "MANGO", "RIVER", "CLOCK", "BREAD", "TIGER", "HOUSE", "LIGHT", "PAPER", "STONE", "CLOUD", "TRAIN", "SPOON", "BRUSH", "GRAPE", "SHIRT", "WATER", "MUSIC", "OCEAN", "PEARL", "CAMEL", "HORSE", "LEMON", "SUGAR", "FLOUR", "GLASS", "PAINT", "QUILT", "BENCH", "FRUIT", "SHEEP", "WHEAT", "CANDLE", "GARDEN", "MARKET", "SILVER", "PENCIL", "BOTTLE", "BASKET", "WINDOW"];
 const shift = (w: string, k: (i: number) => number) => [...w].map((c, i) => chr(pos(c) + k(i))).join("");
 
 const coding: Maker[] = [
@@ -1134,7 +1083,6 @@ const coding: Maker[] = [
     const [a, b] = r.mix(WORDS),
       k = r.int(1, 5);
     return {
-      level: 1,
       body: `In a certain code ${a} is written as ${shift(a, () => k)}. How is ${b} written in that code?`,
       right: shift(b, () => k),
       wrong: [shift(b, () => -k), shift(b, () => k + 1), shift(b, (i) => (i ? k : k + 1))],
@@ -1146,7 +1094,6 @@ const coding: Maker[] = [
       k = r.int(1, 4),
       code = (w: string) => shift([...w].reverse().join(""), () => k);
     return {
-      level: 2,
       body: `In a certain code ${a} is written as ${code(a)}. How is ${b} written in that code?`,
       right: code(b),
       wrong: [shift(b, () => k), [...b].reverse().join(""), shift([...b].reverse().join(""), () => -k)],
@@ -1158,7 +1105,6 @@ const coding: Maker[] = [
       k = r.int(1, 3),
       code = (w: string) => shift(w, (i) => (i % 2 ? -k : k));
     return {
-      level: 3,
       body: `In a certain code ${a} is written as ${code(a)}. How is ${b} written in that code?`,
       right: code(b),
       wrong: [shift(b, () => k), shift(b, (i) => (i % 2 ? k : -k)), shift(b, (i) => i + 1)],
@@ -1166,25 +1112,24 @@ const coding: Maker[] = [
     };
   },
   (r) => {
-    const [a, b] = r.mix(WORDS),
+    const [a, c, b] = r.mix(WORDS),
       sum = (w: string) => [...w].reduce((n, c) => n + pos(c), 0);
     return {
-      level: 2,
-      body: `If ${a} is coded as ${sum(a) * 2}, how is ${b} coded?`,
+      // One example fits many rules; two fix it.
+      body: `In a certain code ${a} is written as ${sum(a) * 2} and ${c} as ${sum(c) * 2}. How is ${b} written in that code?`,
       right: String(sum(b) * 2),
       wrong: [String(sum(b)), String(sum(b) + sum(a)), String(sum(b) * 2 + 2)],
-      steps: [`Letter positions of ${a} add to ${sum(a)}, and the code is double that.`, `${b}: ${[...b].map(pos).join(" + ")} = ${sum(b)}; double is ${sum(b) * 2}.`],
+      steps: [`The letter positions of ${a} add to ${sum(a)} and those of ${c} to ${sum(c)}: each code is double the sum.`, `${b}: ${[...b].map(pos).join(" + ")} = ${sum(b)}; double is ${sum(b) * 2}.`],
     };
   },
   (r) => {
     const [a, b] = r.mix(WORDS),
       code = (w: string) => [...w].map((c) => chr(27 - pos(c))).join("");
     return {
-      level: 2,
       body: `In a certain code ${a} is written as ${code(a)}. How is ${b} written in that code?`,
       right: code(b),
       wrong: [shift(b, () => 13), [...code(b)].reverse().join(""), shift(code(b), (i) => (i === 4 ? 1 : 0))],
-      steps: [`Each letter is replaced by its opposite: A↔Z, B↔Y (positions add to 27).`, `${b} becomes ${code(b)}.`],
+      steps: [`Each letter is replaced by its opposite: A with Z, B with Y (positions add to 27).`, `${b} becomes ${code(b)}.`],
     };
   },
 ];
@@ -1216,7 +1161,7 @@ export function bearing(x: number, y: number) {
   return ns && ew ? ns + "-" + ew.toLowerCase() : ns || ew;
 }
 const ALL_BEARINGS = ["North", "East", "South", "West", "North-east", "South-east", "South-west", "North-west"];
-const turnWord = (t: number) => (t === 1 ? "turns right" : t === 3 ? "turns left" : t === 2 ? "turns back" : "goes on");
+const turnWord = (t: number) => (t === 1 ? "turns right" : t === 3 ? "turns left" : t === 2 ? "turns back (half a circle)" : "goes on");
 const story = (name: string, start: number, moves: Move[]) =>
   moves
     .map((m, i) =>
@@ -1257,6 +1202,12 @@ function triangle(r: Rand, legs: number) {
   return null;
 }
 
+const drawn = (caption: string, walks: number[][][], legs = true): Figure => ({ type: "path", caption, walks, legs });
+const net = (x: number, y: number, unit = "m") =>
+  `Net movement: ${Math.abs(x)} ${unit} ${x > 0 ? "east" : "west"} and ${Math.abs(y)} ${unit} ${y > 0 ? "north" : "south"}.`;
+/** The walk in words, one leg to a line, with the way the walker faces on each. */
+const legs = (w: { moves: Move[]; headings: number[] }) => "Legs in order: " + w.moves.map((m, i) => `${m.length} m ${COMPASS[w.headings[i]].toLowerCase()}`).join(", ") + ".";
+
 const direction: Maker[] = [
   (r) => {
     const [x] = people(r, 1),
@@ -1264,8 +1215,7 @@ const direction: Maker[] = [
       turns = r.mix<1 | 3 | 2>([r.pick<1 | 3>([1, 3]), r.pick<1 | 3>([1, 3]), 2]);
     const end = turns.reduce((h, t) => (h + t) % 4, start);
     return {
-      level: 1,
-      body: `${x} stands facing ${COMPASS[start].toLowerCase()}. ${x} ${turns.map((t) => (t === 1 ? "turns right" : t === 3 ? "turns left" : "turns back")).join(", then ")}. Which way is ${x} facing now?`,
+      body: `${x} stands facing ${COMPASS[start].toLowerCase()}. ${x} ${turns.map(turnWord).join(", then ")}. Which way is ${x} facing now?`,
       right: COMPASS[end],
       wrong: r.mix(COMPASS.filter((c) => c !== COMPASS[end])),
       steps: [`Take the turns one at a time: ${[start, ...turns.map((_, i) => turns.slice(0, i + 1).reduce((h, t) => (h + t) % 4, start))].map((h) => COMPASS[h]).join(" → ")}.`],
@@ -1277,14 +1227,11 @@ const direction: Maker[] = [
     if (!w) return null;
     const total = w.moves.reduce((n, m) => n + m.length, 0);
     return {
-      level: 2,
       body: `${story(x, w.start, w.moves)} How far is ${x} from the starting point, in a straight line?`,
       right: w.distance + " m",
       wrong: [total + " m", Math.abs(w.x) + Math.abs(w.y) + " m", Math.max(Math.abs(w.x), Math.abs(w.y)) + " m"],
-      steps: [
-        `Net movement: ${Math.abs(w.x)} m ${w.x > 0 ? "east" : "west"} and ${Math.abs(w.y)} m ${w.y > 0 ? "north" : "south"}.`,
-        `Distance = √(${Math.abs(w.x)}² + ${Math.abs(w.y)}²) = ${w.distance} m.`,
-      ],
+      steps: [legs(w), net(w.x, w.y), `Distance = √(${Math.abs(w.x)}² + ${Math.abs(w.y)}²) = ${w.distance} m.`],
+      figures: [drawn("The path walked, north at the top", [w.path])],
     };
   },
   (r) => {
@@ -1293,15 +1240,11 @@ const direction: Maker[] = [
     if (!w) return null;
     const where = bearing(w.x, w.y);
     return {
-      level: 3,
       body: `${story(x, w.start, w.moves)} How far and in which direction is ${x} now from the starting point?`,
       right: w.distance + " m, " + where,
       wrong: [w.distance + " m, " + bearing(-w.x, -w.y), Math.abs(w.x) + Math.abs(w.y) + " m, " + where, w.distance + " m, " + bearing(-w.x, w.y)],
-      steps: [
-        `Net movement: ${Math.abs(w.x)} m ${w.x > 0 ? "east" : "west"} and ${Math.abs(w.y)} m ${w.y > 0 ? "north" : "south"}.`,
-        `Distance = √(${Math.abs(w.x)}² + ${Math.abs(w.y)}²) = ${w.distance} m.`,
-        `Both movements together point ${where}.`,
-      ],
+      steps: [legs(w), net(w.x, w.y), `Distance = √(${Math.abs(w.x)}² + ${Math.abs(w.y)}²) = ${w.distance} m.`, `Seen from the start, the end is to the ${where}.`],
+      figures: [drawn("The path walked, north at the top", [w.path])],
     };
   },
   (r) => {
@@ -1311,11 +1254,11 @@ const direction: Maker[] = [
     if (!w) return null;
     const back = bearing(-w.x, -w.y);
     return {
-      level: 3,
       body: `${story(x, w.start, w.moves)} In which direction is the starting point from where ${x} now stands?`,
       right: back,
       wrong: [bearing(w.x, w.y), bearing(-w.x, w.y), bearing(w.x, -w.y), ...r.mix(ALL_BEARINGS)],
-      steps: [`The end is ${Math.abs(w.x)} m ${w.x > 0 ? "east" : "west"} and ${Math.abs(w.y)} m ${w.y > 0 ? "north" : "south"} of the start.`, `Seen from the end, the start is the opposite way: ${back}.`],
+      steps: [legs(w), `So the end is ${Math.abs(w.x)} m ${w.x > 0 ? "east" : "west"} and ${Math.abs(w.y)} m ${w.y > 0 ? "north" : "south"} of the start.`, `Seen from the end, the start is the opposite way: ${back}.`],
+      figures: [drawn("The path walked, north at the top", [w.path])],
     };
   },
   (r) => {
@@ -1326,13 +1269,73 @@ const direction: Maker[] = [
     const shadow = morning ? 3 : 1,
       facing = (shadow + (side === "left" ? 1 : 3)) % 4;
     return {
-      level: 2,
       body: `One ${morning ? "morning just after sunrise" : "evening just before sunset"}, ${x} notices that the shadow of a pole falls to ${x}'s ${side}. Which direction is ${x} facing?`,
       right: COMPASS[facing],
       wrong: [COMPASS[(facing + 2) % 4], COMPASS[shadow], COMPASS[(shadow + 2) % 4]],
       steps: [
         `In the ${morning ? "morning the sun is in the east, so shadows fall to the west" : "evening the sun is in the west, so shadows fall to the east"}.`,
         `If ${COMPASS[shadow].toLowerCase()} is on the ${side}, the person faces ${COMPASS[facing].toLowerCase()}.`,
+      ],
+    };
+  },
+  (r) => {
+    const [x, y] = people(r, 2),
+      [p, q] = r.pick([[12, 5], [8, 6], [15, 8], [12, 9], [16, 12], [24, 7]]),
+      up = r.int(2, p - 2),
+      other = r.int(2, 9);
+    const east = q + other;
+    return {
+      body: `${x} and ${y} start from the same point. ${x} walks ${up} m towards the north, turns right and walks ${east} m. ${y} walks ${p - up} m towards the south, turns left and walks ${other} m. How far apart are they now?`,
+      right: Math.hypot(p, q) + " m",
+      wrong: [p + q + " m", up + east + p - up + other + " m", p + " m", east + other + " m"],
+      steps: [
+        `${x} is ${up} m north and ${east} m east of the start.`,
+        `${y} is ${p - up} m south and ${other} m east of the start.`,
+        `Between them: north-south ${up} + ${p - up} = ${p} m, east-west ${east} − ${other} = ${q} m.`,
+        `Distance = √(${p}² + ${q}²) = ${Math.hypot(p, q)} m.`,
+      ],
+      figures: [drawn("Both walks from the same start", [[[0, 0], [0, up], [east, up]], [[0, 0], [0, up - p], [other, up - p]]])],
+    };
+  },
+  (r) => {
+    const towns = r.mix(["Rampur", "Sitapur", "Madhavpur", "Kheri", "Barwa", "Nandgaon", "Deori", "Salon"]).slice(0, 4),
+      [a, b, c, d] = towns,
+      north = r.int(6, 15),
+      east = r.int(3, 12),
+      south = r.int(2, 20),
+      west = r.int(2, 14);
+    const x = east - west,
+      y = north - south;
+    if (!x || !y) return null;
+    const back = bearing(-x, -y);
+    return {
+      body: `${b} is ${north} km north of ${a}. ${c} is ${east} km east of ${b}. ${d} is ${south} km south of ${c}, and a school stands ${west} km west of ${d}. In which direction is ${a} from the school?`,
+      right: back,
+      wrong: [bearing(x, y), bearing(-x, y), bearing(x, -y), ...r.mix(ALL_BEARINGS)],
+      steps: [
+        `Start at ${a} and mark each place in turn.`,
+        `East-west: ${east} east − ${west} west = ${Math.abs(x)} km ${x > 0 ? "east" : "west"}. North-south: ${north} north − ${south} south = ${Math.abs(y)} km ${y > 0 ? "north" : "south"}.`,
+        `So the school is to the ${bearing(x, y)} of ${a}, and ${a} is to the ${back} of the school.`,
+      ],
+      figures: [drawn(`From ${a} (start) to the school (end)`, [[[0, 0], [0, north], [east, north], [east, north - south], [x, y]]], false)],
+    };
+  },
+  (r) => {
+    const [x] = people(r, 1),
+      start = r.int(0, 7),
+      turns = [r.pick([90, 135, 180, 225]), -r.pick([45, 90, 270, 315]), r.pick([45, 90, 135])];
+    const names = ["North", "North-east", "East", "South-east", "South", "South-west", "West", "North-west"];
+    const at = (deg: number) => names[(((start * 45 + deg) % 360) + 360) % 360 / 45];
+    const total = turns[0] + turns[1] + turns[2],
+      said = turns.map((t) => `${Math.abs(t)} degrees ${t > 0 ? "clockwise" : "anticlockwise"}`);
+    return {
+      body: `${x} is facing ${names[start].toLowerCase()}. ${x} turns ${said[0]}, then ${said[1]}, and then ${said[2]}. Which way is ${x} facing now?`,
+      right: at(total),
+      wrong: [at(turns.reduce((n, t) => n + Math.abs(t), 0)), at(-total), at(total + 180), at(turns[0] + turns[1])],
+      steps: [
+        `Clockwise: ${turns[0]} + ${turns[2]} = ${turns[0] + turns[2]} degrees. Anticlockwise: ${-turns[1]} degrees.`,
+        `Net turn: ${Math.abs(total)} degrees ${total < 0 ? "anticlockwise" : "clockwise"} from ${names[start].toLowerCase()}.`,
+        `Each 45 degrees is one step on the eight-point compass, so ${x} faces ${at(total).toLowerCase()}.`,
       ],
     };
   },
@@ -1479,22 +1482,47 @@ function seating(circle: boolean): Maker[] {
     const question =
       q.side === "end" ? "Who sits at the left end?" : q.side === "opposite" ? `Who sits opposite ${names[q.of]}?` : `Who sits immediately to the ${q.side} of ${names[q.of]}?`;
     const seats = arrangements(p.table, p.clues)[0];
-    const shown = circle ? "Clockwise round the table: " + seats.map((i) => names[i]).join(", ") + "." : "From left to right: " + seats.map((i) => names[i]).join(", ") + ".";
     return {
-      level,
       body: [setting, ...p.clues.map((c) => clueText(names, c)), question].join(" "),
       right: names[p.answer],
       // The person asked about is offered only when there are too few others.
       wrong: [...r.mix(names.filter((_, i) => i !== p!.answer && (q.side === "end" || i !== q.of))), names[q.of]].filter((n) => n !== names[p!.answer]),
-      steps: [
-        circle
-          ? `Facing ${outward ? "outwards, right is clockwise" : "the centre, right is anticlockwise and left is clockwise"}.`
-          : "Facing north, each person's right is towards the right end.",
-        shown,
-        q.side === "end" ? `So ${names[p.answer]} is at the left end.` : `So the answer is ${names[p.answer]}.`,
-      ],
+      steps: [...seatingSteps(p), q.side === "end" ? `So ${names[p.answer]} is at the left end.` : `So the answer is ${names[p.answer]}.`],
+      figures: [{ type: circle ? "circle" : "row", people: seats.map((i) => names[i]) }],
     };
   });
+}
+
+/** The way a teacher works it on the board: the clue that settles most first, and what is certain after each. */
+export function seatingSteps(p: Seating) {
+  const { table, names } = p;
+  const shown = (seats: number[]) => seats.map((i) => names[i]).join(", ");
+  const steps = [
+    table.circle
+      ? `Draw ${table.size} places round a table. Seat ${names[0]} first and read the others clockwise from ${names[0]}. Facing ${table.outward ? "outwards, right is clockwise" : "the centre, right is anticlockwise"}.`
+      : `Draw ${table.size} places in a row, numbered from the left. All face north, so right is towards the right end.`,
+  ];
+  let left = arrangements(table, []);
+  const rest = [...p.clues];
+  while (rest.length && left.length > 1) {
+    const after = rest.map((c) => left.filter((s) => fits(table, s, c)));
+    const best = after.reduce((b, list, i) => (list.length < after[b].length ? i : b), 0);
+    const [clue] = rest.splice(best, 1);
+    left = after[best];
+    const sure = left[0].map((who, seat) => (left.every((s) => s[seat] === who) ? who : -1));
+    const known = sure.filter((who) => who >= 0).length > (table.circle ? 1 : 0);
+    steps.push(
+      clueText(names, clue) +
+        (left.length === 1
+          ? ` Only one order is left: ${shown(left[0])}.`
+          : left.length <= 3
+            ? ` Possible orders now: ${left.map(shown).join(" | ")}.`
+            : known
+              ? ` Certain so far: ${sure.map((who) => (who < 0 ? "__" : names[who])).join(", ")}.`
+              : ` ${left.length} orders still fit, so take the next clue.`),
+    );
+  }
+  return steps;
 }
 
 /* ---------- Blood relations ---------- */
@@ -1571,7 +1599,6 @@ const blood: Maker[] = ([1, 2, 3] as Level[]).map((level) => (r) => {
     ? ["Father", "Son", "Brother", "Husband", "Uncle", "Nephew", "Grandfather", "Grandson", "Cousin", "Brother-in-law", "Father-in-law", "Son-in-law"]
     : ["Mother", "Daughter", "Sister", "Wife", "Aunt", "Niece", "Grandmother", "Granddaughter", "Cousin", "Sister-in-law", "Mother-in-law", "Daughter-in-law"];
   return {
-    level,
     body: `${said.join(" ")} How is ${p[first].name} related to ${p[last].name}?`,
     right: answer,
     wrong: r.mix(terms.filter((t) => t !== answer)),
@@ -1640,19 +1667,6 @@ export function judgeSyllogism(terms: number, given: Statement[], one: Statement
   const deny = one.a === two.a && one.b === two.b && pairs.some(([x, y]) => one.q === x && two.q === y);
   return deny && possible.every((w) => first(w) || second(w)) ? "either" : "neither";
 }
-/** The smallest world that keeps the statements and breaks the conclusion, said in words; "" when there is none. */
-export function counterCase(names: string[], given: Statement[], c: Statement) {
-  const tests = given.map((s) => test(names.length, s)),
-    holdsHere = test(names.length, c);
-  const size = (w: number) => w.toString(2).replaceAll("0", "").length;
-  let best = 0;
-  for (const w of worlds(names.length)) if (!holdsHere(w) && (!best || size(w) < size(best)) && tests.every((t) => t(w))) best = w;
-  if (!best) return "";
-  const things: string[] = [];
-  for (let k = 1; k < 1 << names.length; k++)
-    if (best & (1 << k)) things.push("one thing that is " + names.filter((_, i) => k & (1 << i)).map(aOne).join(" and "));
-  return things.join("; ");
-}
 const VERDICTS: Record<Verdict, string> = {
   I: "Only I follows",
   II: "Only II follows",
@@ -1660,53 +1674,563 @@ const VERDICTS: Record<Verdict, string> = {
   neither: "Neither I nor II follows",
   either: "Either I or II follows",
 };
-const syllogism: Maker[] = ([2, 3] as Level[]).flatMap((level) =>
-  (["I", "II", "both", "neither", "either"] as Verdict[]).map((want): Maker => (r) => {
-    const terms = level === 2 ? 3 : 4;
-    const names = r.mix(Object.keys(ONES)).slice(0, terms);
-    const quant = () => r.pick<Statement["q"]>(["all", "all", "some", "some", "no"]);
-    for (let tries = 0; tries < 400; tries++) {
-      // The statements form a chain so that every one of them is needed somewhere.
-      const given: Statement[] = Array.from({ length: terms - 1 }, (_, i) => (r.int(0, 3) ? { q: quant(), a: i, b: i + 1 } : { q: quant(), a: i + 1, b: i }));
-      const any = (): Statement => {
-        const [a, b] = r.mix(Array.from({ length: terms }, (_, i) => i));
-        return { q: r.pick<Statement["q"]>(["all", "some", "no", "not"]), a, b };
-      };
-      let one = any(),
-        two = any();
+
+/** A statement that must be true, with what it was read from: the reason a student is given. */
+export type Fact = Statement & { from: Fact[]; rule: "given" | "some" | "turn" | "chain" | "none" };
+const key = (s: Statement) => s.q + s.a + s.b;
+/**
+ * The classical rules applied until nothing new comes out. Each rule is sound when every group has a member, so a
+ * derived statement is a proof in words; a question is kept only when these words reach every conclusion that follows.
+ */
+export function derive(given: Statement[]) {
+  const facts = new Map<string, Fact>();
+  const add = (q: Statement["q"], a: number, b: number, rule: Fact["rule"], from: Fact[]) => {
+    if (a === b || facts.has(q + a + b)) return false;
+    facts.set(q + a + b, { q, a, b, rule, from });
+    return true;
+  };
+  for (const g of given) add(g.q, g.a, g.b, "given", []);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const x of [...facts.values()]) {
+      if (x.q === "all") grew = add("some", x.a, x.b, "some", [x]) || grew;
+      if (x.q === "some") grew = add("some", x.b, x.a, "turn", [x]) || grew;
+      if (x.q === "no") grew = add("no", x.b, x.a, "turn", [x]) || grew;
+      if (x.q === "no") grew = add("not", x.a, x.b, "none", [x]) || grew;
+      for (const y of [...facts.values()]) {
+        if (y.q === "all" && x.b === y.a && x.q === "all") grew = add("all", x.a, y.b, "chain", [x, y]) || grew;
+        if (y.q === "all" && x.b === y.a && x.q === "some") grew = add("some", x.a, y.b, "chain", [x, y]) || grew;
+        if (y.q === "no" && x.b === y.a && x.q === "some") grew = add("not", x.a, y.b, "chain", [x, y]) || grew;
+        if (y.q === "no" && x.b === y.a && x.q === "all") grew = add("no", x.a, y.b, "chain", [x, y]) || grew;
+        // Some A are not B, and every C is a B: those A are not C either.
+        if (x.q === "not" && y.q === "all" && y.b === x.b) grew = add("not", x.a, y.a, "chain", [x, y]) || grew;
+        // Some A are not B, and every A is a C: those C are not B.
+        if (x.q === "not" && y.q === "all" && y.a === x.a) grew = add("not", y.b, x.b, "chain", [y, x]) || grew;
+      }
+    }
+  }
+  return facts;
+}
+const plain = (names: string[], s: Statement) => say(names, s).replace(/\.$/, "");
+const small = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+/** The lines that lead to one statement, each read from statements already on the page. */
+export function reasons(names: string[], fact: Fact, seen = new Set<string>()): string[] {
+  if (fact.rule === "given" || seen.has(key(fact))) return [];
+  seen.add(key(fact));
+  const before = fact.from.flatMap((f) => reasons(names, f, seen));
+  const said = (f: Fact) => small(plain(names, f));
+  const line =
+    fact.rule === "chain"
+      ? `We know ${said(fact.from[0])}, and ${said(fact.from[1])}. So ${said(fact)}.`
+      : fact.rule === "some"
+        ? `We know ${said(fact.from[0])}, and there is at least one ${aOne(names[fact.a]).replace(/^an? /, "")}. So ${said(fact)}.`
+        : fact.rule === "turn"
+          ? `"${plain(names, fact.from[0])}" can be read the other way round: ${said(fact)}.`
+          : `We know ${said(fact.from[0])}, so certainly ${said(fact)}.`;
+  return [...before, line];
+}
+
+/** What is true in every picture when this statement is false. */
+export const opposite = (s: Statement): Statement => ({ ...s, q: ({ all: "not", not: "all", some: "no", no: "some" } as const)[s.q] });
+
+const bits = (w: number) => w.toString(2).replaceAll("0", "").length;
+const BY_SIZE = new Map<number, number[]>();
+const permutations = <T>(list: T[]): T[][] =>
+  list.length < 2 ? [list] : list.flatMap((x, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map((p) => [x, ...p]));
+/** The things in an order in which each group stands together, so that it can be drawn as one closed loop. */
+export function inOneLine(things: number[], groups: number) {
+  return permutations(things).find((order) =>
+    Array.from({ length: groups }, (_, g) => order.map((k) => (k >> g) & 1).join("")).every((run) => /^0*1*0*$/.test(run)),
+  );
+}
+/**
+ * The smallest picture that keeps the statements, makes `holds` true and `fails` false: the things that exist,
+ * each as the set of groups it belongs to, in drawing order. Null when no picture can be drawn.
+ */
+export function picture(terms: number, given: Statement[], fails: Statement[] = [], holds: Statement[] = []) {
+  const all = BY_SIZE.get(terms) ?? BY_SIZE.set(terms, [...worlds(terms)].sort((a, b) => bits(a) - bits(b))).get(terms)!;
+  const must = [...given, ...holds].map((s) => test(terms, s)),
+    mustNot = fails.map((s) => test(terms, s));
+  for (const w of all) {
+    // Bit 0 is a thing in no group at all: it is never drawn and never needed.
+    if (w & 1 || bits(w) > 6) continue;
+    if (!must.every((t) => t(w)) || mustNot.some((t) => t(w))) continue;
+    const things = Array.from({ length: 1 << terms }, (_, k) => k).filter((k) => w & (1 << k));
+    const order = inOneLine(things, terms);
+    if (order) return order;
+  }
+  return null;
+}
+const sets = (names: string[], cols: number[], caption: string): Figure => ({ type: "sets", names, cols, caption });
+
+type Syllogism = { names: string[]; given: Statement[]; terms: number };
+/** A chain of statements over fresh group names, so that every one of them is needed somewhere. */
+function chain(r: Rand, terms: number): Syllogism {
+  const names = r.mix(Object.keys(ONES)).slice(0, terms);
+  const quant = () => r.pick<Statement["q"]>(["all", "all", "some", "some", "no"]);
+  const given: Statement[] = Array.from({ length: terms - 1 }, (_, i) => (r.int(0, 3) ? { q: quant(), a: i, b: i + 1 } : { q: quant(), a: i + 1, b: i }));
+  return { names, given, terms };
+}
+const conclusion = (r: Rand, terms: number): Statement => {
+  const [a, b] = r.mix(Array.from({ length: terms }, (_, i) => i));
+  return { q: r.pick<Statement["q"]>(["all", "some", "no", "not"]), a, b };
+};
+// A conclusion that only repeats or turns round one statement needs no reasoning.
+const direct = (s: Syllogism, c: Statement) => s.given.some((g) => (g.a === c.a && g.b === c.b) || (g.a === c.b && g.b === c.a));
+const stated = (s: Syllogism) => `Statements: ${s.given.map((g) => say(s.names, g)).join(" ")}`;
+const follows = (s: Syllogism, c: Statement) => worlds(s.terms).every((w) => !s.given.every((g) => test(s.terms, g)(w)) || test(s.terms, c)(w));
+const consistent = (s: Syllogism) => worlds(s.terms).some((w) => s.given.every((g) => test(s.terms, g)(w)));
+
+/** The reasons for a conclusion that follows, or null when the rules in words do not reach it. */
+function shown(s: Syllogism, c: Statement, label: string) {
+  const fact = derive(s.given).get(key(c));
+  return fact ? [...reasons(s.names, fact), `So ${label} follows.`] : null;
+}
+
+function twoConclusions(terms: number, wanted: Verdict[]): Maker {
+  return (r) => {
+    for (let tries = 0; tries < 600; tries++) {
+      const s = chain(r, terms);
+      if (!consistent(s)) continue;
+      let one = conclusion(r, terms),
+        two = conclusion(r, terms);
+      const want = r.pick(wanted);
       if (want === "either") {
         const q = r.pick<Statement["q"]>(["all", "no"]);
         two = { ...one, q: q === "all" ? "not" : "some" };
         one = { ...one, q };
         if (r.int(0, 1)) [one, two] = [two, one];
       }
-      // A conclusion that only repeats or turns round one statement needs no reasoning.
-      const direct = (c: Statement) => given.some((g) => (g.a === c.a && g.b === c.b) || (g.a === c.b && g.b === c.a));
-      if (direct(one) || direct(two) || JSON.stringify(one) === JSON.stringify(two)) continue;
-      const verdict = judgeSyllogism(terms, given, one, two);
+      if (direct(s, one) || direct(s, two) || key(one) === key(two)) continue;
+      const verdict = judgeSyllogism(terms, s.given, one, two);
       if (verdict !== want) continue;
-      const others = r.mix((Object.keys(VERDICTS) as Verdict[]).filter((v) => v !== verdict)).slice(0, 3);
-      const why = (c: Statement, label: string) => {
-        const against = counterCase(names, given, c);
-        return against
-          ? `${label} does not follow. The statements stay true if all that exists is: ${against}. Then ${label} is false.`
-          : `${label} follows: no arrangement can keep the statements and make it false.`;
-      };
+      const steps: string[] = [],
+        figures: Figure[] = [];
+      const no = [
+        { c: one, label: "I", holds: verdict === "I" || verdict === "both" },
+        { c: two, label: "II", holds: verdict === "II" || verdict === "both" },
+      ];
+      let proved = true;
+      for (const x of no.filter((x) => x.holds)) {
+        const why = shown(s, x.c, x.label);
+        if (why) steps.push(...why);
+        else proved = false;
+      }
+      if (!proved) continue;
+      const failed = no.filter((x) => !x.holds);
+      const both = failed.length === 2 ? picture(terms, s.given, [one, two]) : null;
+      if (both) {
+        steps.push("Neither conclusion is forced: one picture keeps every statement and makes I and II both false.");
+        figures.push(sets(s.names, both, "Keeps the statements; I and II are false"));
+      } else
+        for (const x of failed) {
+          const cols = picture(terms, s.given, [x.c]);
+          if (!cols) {
+            proved = false;
+            break;
+          }
+          steps.push(`${x.label} is not forced: its picture keeps every statement, yet "${plain(s.names, x.c)}" is false there.`);
+          figures.push(sets(s.names, cols, `Keeps the statements; ${x.label} is false`));
+        }
+      if (!proved) continue;
+      if (verdict === "either")
+        steps.push(
+          `But "${plain(s.names, one)}" and "${plain(s.names, two)}" are about the same two groups in the same order, and one of them is always true when the other is false. So either I or II follows.`,
+        );
       return {
-        level,
-        body: `Statements: ${given.map((s) => say(names, s)).join(" ")} Conclusions: I. ${say(names, one)} II. ${say(names, two)}`,
+        body: `${stated(s)} Conclusions: I. ${say(s.names, one)} II. ${say(s.names, two)}`,
         right: VERDICTS[verdict],
-        wrong: others.map((v) => VERDICTS[v]),
+        wrong: r.mix((Object.keys(VERDICTS) as Verdict[]).filter((v) => v !== verdict)).map((v) => VERDICTS[v]),
+        steps,
+        figures,
+      };
+    }
+    return null;
+  };
+}
+
+/** Every statement about two of the groups. */
+const everything = (terms: number) =>
+  Array.from({ length: terms }, (_, a) => a).flatMap((a) =>
+    Array.from({ length: terms }, (_, b) => b)
+      .filter((b) => b !== a)
+      .flatMap((b) => (["all", "some", "no", "not"] as const).map((q): Statement => ({ q, a, b }))),
+  );
+
+const syllogism: Maker[] = [
+  // What one statement tells you on its own.
+  (r) => {
+    const names = r.mix(Object.keys(ONES)).slice(0, 2),
+      q = r.pick<"all" | "some" | "no">(["all", "some", "no"]);
+    const given: Statement = { q, a: 0, b: 1 };
+    const right: Statement = { q: q === "no" ? "no" : "some", a: 1, b: 0 };
+    const wrong: Statement[] = (
+      q === "all"
+        ? [{ q: "all", a: 1, b: 0 }, { q: "no", a: 1, b: 0 }, { q: "not", a: 0, b: 1 }]
+        : q === "some"
+          ? [{ q: "all", a: 0, b: 1 }, { q: "all", a: 1, b: 0 }, { q: "no", a: 0, b: 1 }]
+          : [{ q: "some", a: 0, b: 1 }, { q: "all", a: 0, b: 1 }, { q: "some", a: 1, b: 0 }]
+    ) as Statement[];
+    const s: Syllogism = { names, given: [given], terms: 2 };
+    return {
+      body: `Statement: ${say(names, given)} Which of these must also be true?`,
+      right: plain(names, right),
+      wrong: wrong.map((w) => plain(names, w)),
+      steps: [
+        ...shown(s, right, `"${plain(names, right)}"`)!,
+        "The other choices are not forced by the one statement.",
+      ],
+    };
+  },
+  twoConclusions(3, ["I", "II", "both", "neither"]),
+  twoConclusions(4, ["I", "II", "both", "neither"]),
+  twoConclusions(3, ["either"]),
+  // Which one conclusion follows.
+  (r) => {
+    for (let tries = 0; tries < 300; tries++) {
+      const s = chain(r, 3);
+      if (!consistent(s)) continue;
+      const open = r.mix(everything(3).filter((c) => !direct(s, c)));
+      const right = open.find((c) => follows(s, c) && derive(s.given).has(key(c)));
+      if (!right) continue;
+      const wrong = open.filter((c) => !follows(s, c)).slice(0, 3);
+      if (wrong.length < 3) continue;
+      const cols = picture(3, s.given, [wrong[0]]);
+      if (!cols) continue;
+      return {
+        body: `${stated(s)} Which one of these conclusions follows?`,
+        right: plain(s.names, right),
+        wrong: wrong.map((w) => plain(s.names, w)),
         steps: [
-          why(one, "I"),
-          why(two, "II"),
-          ...(verdict === "either" ? ["The two deny each other about the same groups, so one of them must be true: either I or II."] : []),
+          ...shown(s, right, `"${plain(s.names, right)}"`)!,
+          `The other choices are only possible, not certain. For example, in the picture "${plain(s.names, wrong[0])}" is false although every statement is true.`,
+        ],
+        figures: [sets(s.names, cols, "Keeps the statements")],
+      };
+    }
+    return null;
+  },
+  // Which one can never be true.
+  (r) => {
+    for (let tries = 0; tries < 300; tries++) {
+      const s = chain(r, 3);
+      if (!consistent(s)) continue;
+      const facts = derive(s.given);
+      const open = r.mix(everything(3).filter((c) => !direct(s, c)));
+      const right = open.find((c) => follows(s, opposite(c)) && facts.has(key(opposite(c))));
+      if (!right) continue;
+      const wrong = open.filter((c) => !follows(s, opposite(c))).slice(0, 3);
+      if (wrong.length < 3) continue;
+      return {
+        body: `${stated(s)} Which one of these can never be true?`,
+        right: plain(s.names, right),
+        wrong: wrong.map((w) => plain(s.names, w)),
+        steps: [
+          ...reasons(s.names, facts.get(key(opposite(right)))!),
+          `The statements force "${plain(s.names, opposite(right))}", which is the opposite of "${plain(s.names, right)}". So that choice can never be true.`,
+          "Each of the other choices is true in at least one picture of the statements.",
         ],
       };
     }
     return null;
-  }),
-);
+  },
+  // Which one can be true.
+  (r) => {
+    for (let tries = 0; tries < 300; tries++) {
+      const s = chain(r, 3);
+      if (!consistent(s)) continue;
+      const facts = derive(s.given);
+      const open = r.mix(everything(3).filter((c) => !direct(s, c)));
+      const right = open.find((c) => !follows(s, c) && !follows(s, opposite(c)));
+      const wrong = open.filter((c) => follows(s, opposite(c)) && facts.has(key(opposite(c)))).slice(0, 3);
+      if (!right || wrong.length < 3) continue;
+      const cols = picture(3, s.given, [], [right]);
+      if (!cols) continue;
+      return {
+        body: `${stated(s)} Which one of these can be true?`,
+        right: plain(s.names, right),
+        wrong: wrong.map((w) => plain(s.names, w)),
+        steps: [
+          `The picture keeps every statement and also makes "${plain(s.names, right)}" true, so it can be true.`,
+          `Each of the others is ruled out: the statements force ${wrong.map((w) => small(plain(s.names, opposite(w)))).join("; ")}.`,
+        ],
+        figures: [sets(s.names, cols, "One way it can happen")],
+      };
+    }
+    return null;
+  },
+];
+
+/* ---------- Ordering and ranking ---------- */
+
+const nth = (n: number) => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
+
+const ranking: Maker[] = [
+  (r) => {
+    const [x] = people(r, 1),
+      a = r.int(6, 19),
+      b = r.int(6, 19);
+    return {
+      body: `In a row of students, ${x} is ${nth(a)} from the left end and ${nth(b)} from the right end. How many students are in the row?`,
+      right: String(a + b - 1),
+      wrong: [String(a + b), String(a + b + 1), String(Math.abs(a - b) || a + b - 2)],
+      steps: [`${x} is counted from both ends, so take one away.`, `Total = ${a} + ${b} − 1 = ${a + b - 1}.`],
+    };
+  },
+  (r) => {
+    const [x] = people(r, 1),
+      n = r.int(28, 60),
+      k = r.int(6, 24);
+    return {
+      body: `In a class of ${n} students, ${x} ranks ${nth(k)} from the top. What is ${x}'s rank from the bottom?`,
+      right: nth(n - k + 1),
+      wrong: [nth(n - k), nth(n - k + 2), nth(n - k - 1)],
+      steps: [`Students from ${x} down to the last = ${n} − ${k} + 1 = ${n - k + 1}.`, `So the rank from the bottom is ${nth(n - k + 1)}.`],
+    };
+  },
+  (r) => {
+    const [x, y] = people(r, 2),
+      n = r.int(30, 50),
+      a = r.int(5, 14),
+      b = r.int(5, 14),
+      between = n - a - b;
+    return {
+      body: `In a row of ${n} students, ${x} is ${nth(a)} from the left and ${y} is ${nth(b)} from the right. How many students sit between them?`,
+      right: String(between),
+      wrong: [String(between + 2), String(between + 1), String(n - b + 1 - a)],
+      steps: [
+        `${y}'s place from the left = ${n} − ${b} + 1 = ${n - b + 1}.`,
+        `${x} is at place ${a} from the left.`,
+        `Students between = ${n - b + 1} − ${a} − 1 = ${between}.`,
+      ],
+    };
+  },
+  (r) => {
+    const [x, y] = people(r, 2),
+      a = r.int(6, 12),
+      b = r.int(8, 18),
+      c = a + r.int(3, 9);
+    const total = c + b - 1;
+    return {
+      body: `In a row, ${x} is ${nth(a)} from the left and ${y} is ${nth(b)} from the right. When they swap places, ${x} becomes ${nth(c)} from the left. What is ${y}'s new position from the right?`,
+      right: nth(total - a + 1),
+      wrong: [nth(total - a), nth(c), nth(total - c + 1), nth(total - a + 2)],
+      steps: [
+        `After the swap ${x} stands where ${y} stood: ${nth(c)} from the left and ${nth(b)} from the right.`,
+        `Total = ${c} + ${b} − 1 = ${total}.`,
+        `${y} now stands where ${x} stood, ${nth(a)} from the left, which is ${total} − ${a} + 1 = ${total - a + 1} from the right.`,
+      ],
+    };
+  },
+  (r) => {
+    const order = people(r, 5),
+      want = r.pick([1, 2, 3]);
+    // Neighbours in the true order, said in either direction: together they leave one line only.
+    const clues = r.mix([0, 1, 2, 3].map((i) => (r.int(0, 1) ? `${order[i]} is taller than ${order[i + 1]}.` : `${order[i + 1]} is shorter than ${order[i]}.`)));
+    return {
+      body: `${r.mix(order).join(", ").replace(/, (\w+)$/, " and $1")} are five friends. ${clues.join(" ")} Who is the ${["", "second", "third", "fourth"][want]} tallest?`,
+      right: order[want],
+      wrong: [order[4 - want === want ? 0 : 4 - want], order[want - 1], order[want + 1]],
+      steps: [
+        "Write each clue as taller > shorter and join the pieces that share a name.",
+        `From tallest to shortest: ${order.join(" > ")}.`,
+        `So the ${["", "second", "third", "fourth"][want]} tallest is ${order[want]}.`,
+      ],
+      figures: [{ type: "row", people: order, ends: ["Tallest", "Shortest"] }],
+    };
+  },
+];
+
+/* ---------- Calendar ---------- */
+
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const day = (n: number) => DAYS[((n % 7) + 7) % 7];
+export const weekday = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).getUTCDay();
+const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
+const calendar: Maker[] = [
+  (r) => {
+    const today = r.int(0, 6),
+      n = r.int(40, 200);
+    if (n % 7 === 0) return null;
+    return {
+      body: `If today is ${DAYS[today]}, what day of the week will it be after ${n} days?`,
+      right: day(today + n),
+      wrong: [day(today + n + 1), day(today + n - 1), day(today - n), day(today + n + 2)],
+      steps: [`${n} = ${Math.floor(n / 7)} weeks and ${n % 7} days.`, `${n % 7} days after ${DAYS[today]} is ${day(today + n)}.`],
+    };
+  },
+  (r) => {
+    const y = r.int(2027, 2031),
+      m1 = r.int(0, 6),
+      m2 = m1 + r.int(2, 5),
+      d1 = r.int(3, 27),
+      d2 = r.int(3, 27);
+    const between = (Date.UTC(y, m2, d2) - Date.UTC(y, m1, d1)) / 86_400_000,
+      start = weekday(y, m1, d1);
+    if (between % 7 === 0) return null;
+    return {
+      body: `${d1} ${MONTHS[m1]} ${y} is a ${DAYS[start]}. What day of the week is ${d2} ${MONTHS[m2]} ${y}?`,
+      right: day(start + between),
+      wrong: [day(start + between + 1), day(start + between - 1), day(start - between), day(start + between + 2)],
+      steps: [
+        `Days from ${d1} ${MONTHS[m1]} to ${d2} ${MONTHS[m2]} = ${between}.`,
+        `${between} = ${Math.floor(between / 7)} weeks and ${between % 7} days.`,
+        `${between % 7} days after ${DAYS[start]} is ${day(start + between)}.`,
+      ],
+    };
+  },
+  (r) => {
+    const y = r.int(2026, 2032),
+      span = r.int(3, 6),
+      m = r.pick([0, 2, 7, 9, 10]),
+      d = r.int(2, 27);
+    const start = weekday(y, m, d),
+      end = weekday(y + span, m, d);
+    // A 29 February counts when it lies between the two dates.
+    const leaps = Array.from({ length: span + 1 }, (_, i) => y + i).filter((v) => leap(v) && Date.UTC(v, 1, 29) > Date.UTC(y, m, d) && Date.UTC(v, 1, 29) < Date.UTC(y + span, m, d));
+    if (!leaps.length || start === end) return null;
+    return {
+      body: `${d} ${MONTHS[m]} ${y} falls on a ${DAYS[start]}. On which day does ${d} ${MONTHS[m]} ${y + span} fall?`,
+      right: DAYS[end],
+      wrong: [day(start + span), day(end + 1), day(end - 1), day(start - span - leaps.length)],
+      steps: [
+        `${span} years move the day by ${span}.`,
+        `29 February ${leaps.join(" and 29 February ")} ${leaps.length > 1 ? "lie" : "lies"} in between: ${leaps.length} more.`,
+        `${span} + ${leaps.length} = ${span + leaps.length} days after ${DAYS[start]}, which is ${DAYS[end]}.`,
+      ],
+    };
+  },
+  (r) => {
+    const today = r.int(0, 6),
+      ask = r.pick([
+        { say: "the day after tomorrow", by: 2 },
+        { say: "the day before yesterday", by: -2 },
+      ]),
+      want = r.pick([
+        { say: "What day was yesterday", by: -1 },
+        { say: "What day will it be tomorrow", by: 1 },
+      ]),
+      extra = r.int(3, 5);
+    return {
+      body: `${extra} days after ${ask.say} will be ${day(today + ask.by + extra)}. ${want.say}?`,
+      right: day(today + want.by),
+      wrong: [day(today), day(today - want.by), day(today + ask.by + want.by), day(today + want.by + 1)],
+      steps: [
+        `${ask.say.charAt(0).toUpperCase() + ask.say.slice(1)} is ${Math.abs(ask.by)} days ${ask.by > 0 ? "after" : "before"} today.`,
+        `So ${day(today + ask.by + extra)} is ${Math.abs(ask.by + extra)} days ${ask.by + extra > 0 ? "after" : "before"} today, and today is ${DAYS[today]}.`,
+        `The day asked is ${day(today + want.by)}.`,
+      ],
+    };
+  },
+  (r) => {
+    const y = r.int(2025, 2031),
+      same = (v: number) => weekday(v, 0, 1) === weekday(y, 0, 1) && leap(v) === leap(y);
+    let next = y + 1;
+    while (!same(next)) next++;
+    const others = r.mix(Array.from({ length: 40 }, (_, i) => y + 1 + i).filter((v) => !same(v) && Math.abs(v - next) <= 8));
+    return {
+      body: `Which of these years has the same calendar as ${y}?`,
+      right: String(next),
+      wrong: others.map(String),
+      steps: [
+        `The same calendar needs the same day on 1 January and the same kind of year: ${y} is ${leap(y) ? "a leap year" : "an ordinary year"}.`,
+        `An ordinary year moves 1 January on by 1 day and a leap year by 2.`,
+        `Adding these from ${y}, the moves first make full weeks with the same kind of year at ${next}.`,
+      ],
+    };
+  },
+];
+
+/* ---------- Clocks ---------- */
+
+const clock = (h: number, m: number) => h + ":" + String(m).padStart(2, "0");
+const degrees = (v: number) => (Number.isInteger(v) ? v : Math.floor(v) + " 1/2") + "°";
+
+const clocks: Maker[] = [
+  (r) => {
+    const h = r.int(1, 12),
+      m = r.pick([10, 20, 24, 30, 40, 50, 25, 15, 45, 35]);
+    const hour = 30 * (h % 12) + m / 2,
+      minute = 6 * m,
+      gap = Math.abs(hour - minute),
+      angle = Math.min(gap, 360 - gap),
+      forgot = Math.abs(30 * (h % 12) - minute);
+    if (!angle || angle === 180) return null;
+    return {
+      body: `What is the smaller angle between the hour hand and the minute hand of a clock at ${clock(h, m)}?`,
+      right: degrees(angle),
+      wrong: [degrees(Math.min(forgot, 360 - forgot)), degrees(360 - angle), degrees(Math.abs(angle - m / 2)), degrees(angle + m / 2)],
+      steps: [
+        `Hour hand: 30 × ${h % 12} + ${m} ÷ 2 = ${hour} degrees from 12.`,
+        `Minute hand: 6 × ${m} = ${minute} degrees from 12.`,
+        `Difference = ${gap} degrees${gap > 180 ? `, so the smaller angle is 360 − ${gap} = ${angle}` : ""}.`,
+      ],
+    };
+  },
+  (r) => {
+    const h = r.int(1, 10);
+    const t = (v: number) => mixed(60 * v, 11) + " minutes past ";
+    return {
+      body: `At what time between ${h} o'clock and ${h + 1} o'clock do the hour hand and the minute hand lie exactly over each other?`,
+      right: t(h) + h,
+      wrong: [5 * h + " minutes past " + h, mixed(11 * 5 * h, 12) + " minutes past " + h, t(h + 1) + h, mixed(65 * h, 12) + " minutes past " + h],
+      steps: [
+        `At ${h} o'clock the minute hand is ${30 * h} degrees behind.`,
+        `It gains 6 − 1/2 = 5 1/2 degrees a minute.`,
+        `Time = ${30 * h} ÷ 5 1/2 = ${mixed(60 * h, 11)} minutes past ${h}.`,
+      ],
+    };
+  },
+  (r) => {
+    const h = r.int(1, 10),
+      m = r.pick([5, 10, 15, 20, 25, 35, 40, 45, 50]);
+    const real = 11 * 60 + 60 - (h * 60 + m),
+      rh = Math.floor(real / 60),
+      rm = real % 60;
+    return {
+      body: `A clock seen in a mirror appears to show ${clock(h, m)}. What is the real time?`,
+      right: clock(rh, rm),
+      wrong: [clock((rh % 12) + 1, rm), clock(12 - h, m), clock(h, 60 - m)],
+      steps: [`Real time = 11 h 60 min − ${h} h ${m} min = ${rh} h ${rm} min.`],
+    };
+  },
+  (r) => {
+    const start = r.int(6, 9),
+      hours = r.int(6, 11),
+      g = r.int(2, 5),
+      end = start + hours;
+    const at = (hh: number, mm: number) => {
+      const total = (hh * 60 + mm + 1440) % 1440;
+      return clock(((Math.floor(total / 60) + 11) % 12) + 1, total % 60) + (total < 720 ? " am" : " pm");
+    };
+    return {
+      body: `A clock is set right at ${at(start, 0)}. It gains ${g} minutes in every hour. What time will it show when the true time is ${at(end, 0)}?`,
+      right: at(end, g * hours),
+      wrong: [at(end, -g * hours), at(end, g), at(end, g * (hours - 1)), at(end, g * (hours + 1))],
+      steps: [
+        `True hours passed from ${at(start, 0)} to ${at(end, 0)} = ${hours}.`,
+        `Gain = ${hours} × ${g} = ${hours * g} minutes.`,
+        `The clock shows ${at(end, g * hours)}.`,
+      ],
+    };
+  },
+  (r) => {
+    const h = r.int(4, 8);
+    const t = (top: number) => mixed(top, 11) + " minutes past " + h;
+    return {
+      body: `At what time between ${h} o'clock and ${h + 1} o'clock are the two hands of a clock at right angles for the first time?`,
+      right: t(60 * h - 180),
+      wrong: [t(60 * h + 180), t(60 * h), 5 * (h - 3) + " minutes past " + h],
+      steps: [
+        `At ${h} o'clock the minute hand is ${30 * h} degrees behind.`,
+        `For the first right angle it must be 90 degrees behind, so it has to gain ${30 * h} − 90 = ${30 * h - 90} degrees.`,
+        `Time = ${30 * h - 90} ÷ 5 1/2 = ${mixed(60 * h - 180, 11)} minutes past ${h}.`,
+      ],
+    };
+  },
+];
 
 /* ---------- The list the outline chooses from ---------- */
 
@@ -1730,6 +2254,9 @@ export const SKILLS = {
   "seating-circle": { about: "seating arrangement round a table", makers: seating(true) },
   blood: { about: "blood relations", makers: blood },
   syllogism: { about: "syllogism: statements and conclusions", makers: syllogism },
+  ranking: { about: "ordering and ranking: positions in a row, order by height or marks", makers: ranking },
+  calendar: { about: "calendar: day of the week, odd days, leap years", makers: calendar },
+  clocks: { about: "clocks: angle between hands, meeting hands, mirror and gaining clocks", makers: clocks },
 } satisfies Record<string, { about: string; makers: Maker[] }>;
 export type Skill = keyof typeof SKILLS;
 export const isSkill = (s: string): s is Skill => Object.hasOwn(SKILLS, s);
@@ -1737,34 +2264,30 @@ export const isSkill = (s: string): s is Skill => Object.hasOwn(SKILLS, s);
 export const HINDI_SKILLS: Skill[] = ["ratio-share", "ratio-change", "average-basic", "average-change"];
 
 /**
- * One question of the wanted level. The same seed gives the same question.
- * `used` counts how often each way of asking has appeared, so a set does not repeat one form.
+ * One question of one type (the maker at `index`). The same seed gives the same question. `bodies` holds what the
+ * book already has: no question twice, and no coded word twice.
  */
-export function draw(skill: Skill, level: Level, seed: number, hindi: boolean, used: Map<string, number>, bodies: Set<string>): Puzzle {
+export function draw(skill: Skill, index: number, seed: number, hindi: boolean, bodies: Set<string>): Puzzle {
   const r = random(seed);
-  const makers = SKILLS[skill].makers;
-  let best: { puzzle: Puzzle; key: string; count: number } | null = null;
-  // Nearest level when a skill has no question of the wanted one.
-  for (const want of [level, level === 2 ? 3 : 2, 1, 3] as Level[]) {
-    const order = r.mix(makers.map((_, i) => i)).sort((a, b) => (used.get(skill + a) ?? 0) - (used.get(skill + b) ?? 0));
-    for (const i of order) {
-      for (let tries = 0; tries < 12; tries++) {
-        const d = makers[i](r, hindi);
-        if (!d) continue;
-        if (d.level !== want) break;
-        const list = options(r, d);
-        if (!list || bodies.has(d.body)) continue;
-        const puzzle = { level: d.level, body: d.body, options: list, answer: list.indexOf(d.right), steps: d.steps };
-        const count = used.get(skill + i) ?? 0;
-        if (!best || count < best.count) best = { puzzle, key: skill + i, count };
-        break;
-      }
-      if (best && best.count === (used.get(skill + order[0]) ?? 0)) break;
-    }
-    if (best) break;
+  const make = SKILLS[skill].makers[index];
+  for (let tries = 0; tries < 400; tries++) {
+    const d = make(r, hindi);
+    if (!d || bodies.has(d.body)) continue;
+    const words = d.body.match(/\b[A-Z]{4,}\b/g) ?? [];
+    if (tries < 200 && words.some((w) => bodies.has("word:" + w))) continue;
+    const list = options(r, d);
+    if (!list) continue;
+    bodies.add(d.body);
+    words.forEach((w) => bodies.add("word:" + w));
+    return {
+      level: levelOf(KINDS[skill][index]),
+      body: d.body,
+      options: list,
+      answer: list.indexOf(d.right),
+      steps: d.steps,
+      ...(d.figures?.length ? { figures: d.figures } : {}),
+      traps: list.filter((o) => o !== d.right && d.wrong.includes(o)).length,
+    };
   }
-  if (!best) throw Error("No question for " + skill);
-  used.set(best.key, best.count + 1);
-  bodies.add(best.puzzle.body);
-  return best.puzzle;
+  throw Error("No question for " + skill + " " + index);
 }

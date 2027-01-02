@@ -42,6 +42,7 @@ function screen(names:string,reason:string) {
 screen("changePasswordAction","/account · private credentials");
 screen("saveCentreAction","/centre · verify legal and tax settings");
 screen("saveLetterheadAction","/centre · choose the logo picture and signature label");
+screen("saveProjectLimits","/centre · the owner sets how many books staff may make a day and how large each may be");
 screen("toggleStaffAction resetPasswordAction","/staff · review login access privately");
 screen("issueStudentLoginAction resetStudentPasswordAction","/students · select learner and hand over credentials privately");
 screen("refundAction","/fees/payments → ledger · verify the receipt and refund");
