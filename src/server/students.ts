@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterCursor, decodeCursor, finishPage, pageSize, studentSearchCond, type Page } from "./paging";
 import type { DB } from "@/db";
-import { auditLog, batches, branches, enrolments, programmes, registrationRequests, students, users } from "@/db/schema";
+import { parentLinks, auditLog, batches, branches, enrolments, programmes, registrationRequests, students, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { can } from "@/lib/permissions";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -99,6 +99,26 @@ export async function listStudents(db: DB, scope: Scope, opts: StudentListOpts &
 }
 
 /** Null (never the row) when the student is outside the caller scope. */
+/** Only managers may see linked logins. Restrict them to this same visible student. */
+export async function studentProfile(db: DB, scope: Scope, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const manage = can(scope.role, "students.manage");
+  const [profile] = await db.select({
+    id: students.id, branchId: students.branchId, name: students.name, phone: students.phone,
+    guardianName: students.guardianName, guardianPhone: students.guardianPhone,
+    className: students.className, school: students.school, active: students.active,
+    login: manage ? sql<{ phone: string; locked: boolean } | null>`(select json_build_object(
+      'phone', u.phone, 'locked', coalesce(u.locked_until > now(), false)) from ${users} u
+      where u.id=${students.userId} and u.deleted_at is null)` : sql<null>`null`,
+    parents: manage ? sql<{ userId: string; name: string; phone: string }[]>`coalesce((select json_agg(
+      json_build_object('userId',u.id,'name',u.name,'phone',u.phone) order by u.name)
+      from ${parentLinks} p join ${users} u on u.id=p.parent_user_id
+      where p.student_id=${students.id} and p.branch_id=${students.branchId} and u.deleted_at is null), '[]')`
+      : sql<never[]>`'[]'::json`,
+  }).from(students).where(and(eq(students.id, id), isNull(students.deletedAt), branchCond(scope, students.branchId)));
+  return profile ?? null;
+}
+
 export async function getStudent(db: DB, scope: Scope, id: string): Promise<StudentRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   return (await studentsById(db,scope,[id]))[0] ?? null;
