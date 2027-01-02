@@ -18,7 +18,15 @@ export function fieldScore(part: string, focus: string) {
     if (/result/i.test(focus) && /result of (?:the )?(?:online examination [–-] )?main/i.test(part))return 54;
     if (!/result|letter|admit|marks|pattern|cut.?off|fee/i.test(focus) && /main examination[: ]/i.test(part))return 49;
   }
-  if (/syllabus|curriculum|subjects/i.test(focus) && /indicative syllabus|scheme of tier[- ]?I\b|(?:general intelligence|quantitative aptitude).{0,20}25/i.test(part))return 38;
+  if (/syllabus|curriculum|subjects|exam pattern/i.test(focus)) {
+    const stage = (text: string) => /\btier[ –-]*(II|I|2|1)\b/i.exec(text)?.[1].toUpperCase().replace("II","2").replace("I","1");
+    const target = stage(focus), found = stage(part);
+    if (target && found && target !== found) return 0;
+    const headings = /(?:indicative )?syllabus|scheme of (?:the )?(?:tier|examination)|subjects? (?:of|for) (?:the )?(?:exam|test)/i;
+    const subjects = part.match(/general intelligence|quantitative aptitude|english (?:language|comprehension)|general awareness|numerical ability|reasoning ability|mathematical abilities|computer knowledge/gi);
+    if (headings.test(part) || (subjects?.length ?? 0) >= 2 || subjects && /\b(?:marks|questions|25)\b/i.test(part))
+      return (target && target === found ? 50 : 30) + Math.min(subjects?.length ?? 0, 5);
+  }
   if (/fee|charge/i.test(focus) && /inclusive of gst/i.test(part) && /(?:₹|rs\.?)\s*\d/i.test(part))return 58;
   if (/forthcoming|planned|month|schedule|when/i.test(focus) && /main|prelim|phase|result/i.test(focus) &&
     /(?:phase|prelim|main|result).{0,60}(?:january|february|march|april|may|june|july|august|september|october|november|december).{0,24}20\d\d/i.test(part))return 40;

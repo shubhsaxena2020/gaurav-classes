@@ -76,7 +76,7 @@ function excerpts(body: string, terms: Set<string>, budget: number, question: st
     }
   }
   // A short category table often ends with one or two rows beyond the usual passage limit.
-  const width=/cut[ -]?offs?/i.test(question)?480:260;
+  const width=/syllabus|curriculum|subjects|exam pattern/i.test(question) ? 600 : /cut[ -]?offs?/i.test(question)?480:260;
   // PDF line wraps can split the subject, date range and verb into separate evidence rows.
   for (const line of body.replace(/([a-z,])\n(?=[a-z])/g, "$1 ").replaceAll("\f","\n\f\n").split("\n")) {
     if (line === "\f") {
