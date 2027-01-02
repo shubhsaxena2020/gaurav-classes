@@ -78,7 +78,7 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
     const info = { batch_id: t.batchId, test_id: t.id, test: t.title, batch: t.batchName, date: dates.get(t.id)!, student: name, student_id: r.student };
     const paper = qs.get(t.id) ?? [];
     const released = "state" in t ? t.state==="results" : t.resultsPublished && t.phase==="closed";
-    marks.push({ ...info, correct:released?r.correct:null, wrong:released?r.wrong:null, skipped:released?r.skipped:null, score: (r.score ?? 0) / 100, maximum: paper.reduce((n, q) => n + q.marks, 0) / 100,
+    marks.push({ ...info, duration_minutes: t.durationMin, questions: paper.length, correct:released?r.correct:null, wrong:released?r.wrong:null, skipped:released?r.skipped:null, score: (r.score ?? 0) / 100, maximum: paper.reduce((n, q) => n + q.marks, 0) / 100,
       rank: r.rank, batch_average: r.average / 100, participants: r.participants });
     if (topics) {
       const response = new Map((responses.get(r.attempt) ?? []).map(v => [v.testQuestionId, v.response]));

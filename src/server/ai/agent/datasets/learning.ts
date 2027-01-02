@@ -48,7 +48,7 @@ export async function attendance({ db, scope }: ToolCtx, range: Range, child?: S
 
 const exam = { test_id: "text", test: "text", batch: "text", date: "date" } as const;
 const pupil = { student: "text", student_id: "text" } as const;
-export const scores = { ...exam, correct:"number", wrong:"number", skipped:"number", score: "number", maximum: "number", rank: "number", batch_average: "number", participants: "number" } as const;
+export const scores = { ...exam, duration_minutes: "number", questions: "number", correct:"number", wrong:"number", skipped:"number", score: "number", maximum: "number", rank: "number", batch_average: "number", participants: "number" } as const;
 export const topics = { ...exam, subject: "text", topic: "text", score: "number", maximum: "number" } as const;
 export async function results(ctx: ToolCtx, byTopic: boolean, child?: StudentContext, range: Range = {}) {
   const data = await examRows(ctx, range, child, byTopic);

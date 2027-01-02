@@ -85,7 +85,7 @@ export const familyDatasets = [
   dataset("attendance", "Your counted lessons by date. For days missed filter absent > 0 and select date. Use absent_dates for distinct dates.", "progress.view",
     { batch: "text", date: "date", status: "text", classes: "number", present: "number", late: "number", absent: "number", leave: "number", medical: "number", percent: "percent" },
     async (ctx, range) => attendance(ctx, range, await viewer(ctx))),
-  dataset("results", "Your released results, including right, wrong and blank answer counts.", "progress.view", scores, async (ctx, range) => results(ctx, false, await viewer(ctx), range)),
+  dataset("results", "Your released results by closing date, with duration in minutes, question count, right, wrong and blank answers.", "progress.view", scores, async (ctx, range) => results(ctx, false, await viewer(ctx), range)),
   dataset("topics", "Your released topic marks.", "progress.view", topics, async (ctx, range) => results(ctx, true, await viewer(ctx), range)),
   dataset("fees", "Total is the course fee before payments. Paid is received less refunds. Balance is still unpaid, including future dues. Late means overdue. Dates filter the next upcoming instalment.", "statement.view",
     { batch: "text", total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date", overdue_since: "date" }, async ctx => {

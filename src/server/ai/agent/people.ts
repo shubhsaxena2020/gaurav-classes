@@ -31,6 +31,7 @@ const time = (s: {startMin:number;endMin:number}) => clock(s.startMin) + " – "
 
 const person = z.strictObject({
   name: z.string().trim().min(1).describe("As typed, without completing partial names. Use the selected option verbatim for a tie."),
+  delivery: choice(["screen", "pdf", "docx"]).describe("Only for a complete standalone report. Omit for a specific question, comparison, or follow-up calculation."),
   by: choice(["guardian","phone_suffix","nickname"]).describe("Use the guardian name, last four phone digits or a shortened name to find a student."),
   kind: choice(["student", "teacher", "staff", "parent", "enquiry"]).describe("Only if explicitly specified"),
 });
@@ -198,7 +199,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const scores = exams.marks.sort(order);
     highlights.latest_absence=days.find(d=>d.absent)?.date ?? null;
     highlights.attendance = months.slice(0, 12);
-    highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum, correct, wrong, skipped, rank, participants }) => ({ date, test, score, maximum, correct, wrong, skipped, rank, participants }));
+    highlights.tests = scores.slice(0, 3).map(({ date, test, duration_minutes, questions, score, maximum, correct, wrong, skipped, rank, participants }) => ({ date, test, duration_minutes, questions, score, maximum, correct, wrong, skipped, rank, participants }));
     stats(linked ? "Released tests" : "Tests taken", scores.length);
     table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number correct:number wrong:number skipped:number");
     if (!linked) {
@@ -207,6 +208,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
         memberships.some(e => e.status === "active" && e.batch_id === t.batch_id && String(e.date) <= String(t.date)));
       if (other.length) {
         // File templates need the original phase and end date. In chat use one unambiguous schedule column.
+        highlights.tests_without_submission = other.map(({ batch, test, status, date }) => ({ batch, test, status, end_date: date }));
         table("Other batch tests", other.sort(order), "date batch test status", "No submitted result recorded for this student.");
         const section = card.sections.at(-1)!;
         section.columns = ["Batch","Test","Schedule"];
@@ -328,5 +330,17 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
 registerTool(defineTool({
   name: "person_report", kind: "read", perm: "assistant.use", untrustedText: true,
   description: "Full report on one person by name or, for office staff, guardian or phone ending. Search all permitted kinds together. Pass exactly the words typed. Tables return references.",
-  schema: person, prepare: personReport,
+  schema: person,
+  async prepare(ctx, args) {
+    const result = await personReport(ctx, args);
+    if (result.kind !== "answer" || !args.delivery) return result;
+    if (args.delivery === "screen") {
+      const summary = result.card.stats.map(s => s.label + " " + s.value).join(" · ");
+      return { ...result, summary: result.card.title + (summary ? " — " + summary : "") };
+    }
+    const { makeFile } = await import("./make-file");
+    const card = await makeFile(ctx, { format: args.delivery, title: result.card.title,
+      blocks: [{ type: "person_report", ref: result.model.tables[0].ref }] });
+    return { kind: "answer", card, model: { ready: true, format: card.format }, summary: "The full report is ready." };
+  },
 }));

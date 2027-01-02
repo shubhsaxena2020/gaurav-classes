@@ -37,6 +37,17 @@ beforeAll(async () => {
   ctx = await as(owner.id);
 });
 
+it("delivers a complete scoped report in one call and never exports a suggested name", async () => {
+  for (const [i, delivery] of ["screen", "docx", "pdf", "docx"].entries()) {
+    const actor = await as([owner, ...pilotAccounts.slice(2)][i].id);
+    const tool = toolsFor(actor.scope.role).find(t => t.name === "person_report")!;
+    expect(await tool.prepare(actor, { name: "Aditi Verma", delivery })).toMatchObject({ kind: "clarify" });
+    const result = await tool.prepare(actor, { name: "Aditi Tiwari", delivery });
+    expect(result).toMatchObject({ kind: "answer", summary: expect.any(String),
+      card: delivery === "screen" ? { type: "report", title: "Aditi Tiwari" } : { type: "file", format: delivery } });
+  }
+});
+
 it("withholds answer counts on a held paper, including grouped staff reads",async()=>{
   const teacher=await as(teachers[0].id), student=await as(pilotAccounts[3].id);
   const options=filter("test","Accuracy drill");
@@ -68,6 +79,12 @@ it("offers separate visible names for a mixed first and last name, never a repor
 });
 
 it("keeps the latest receipt, discount and absence distinct from cumulative figures",async()=>{
+  const parent = await as(pilotAccounts[4].id);
+  const released = await call("person_report", { name: "Aditi Tiwari" }, parent);
+  expect(released.model).toMatchObject({ highlights: { tests: [
+    expect.objectContaining({ duration_minutes: 10, questions: 4 }),
+    expect.objectContaining({ duration_minutes: 10, questions: 4 }),
+  ] } });
   const desk=await as(pilotAccounts[1].id);
   const report=await call("person_report",{name:"Aditi Tiwari"},desk);
   expect(report.model).toMatchObject({highlights:{latest_receipt:{amount_rupees:1000,mode:"upi"},discount_rupees:0}});
