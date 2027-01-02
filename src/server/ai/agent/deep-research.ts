@@ -11,6 +11,7 @@ import { webCopy, webSearch } from "./research/web";
 import { day } from "./web-dates";
 import { research, type Deps, type Doc, type Report } from "./research/engine";
 import { authorities, officialSite } from "./research/sources";
+import { examById, examFacts, heldIndex } from "./exam-library";
 import { splitColumns } from "./research/match";
 import { reopenPdf } from "./self-check";
 import { createFile } from "./documents/store";
@@ -43,6 +44,14 @@ export function toDoc(page: Awaited<ReturnType<typeof researchPage>>): Doc {
       .filter(l => URL.canParse(l.url)) };
 }
 
+/** The exam library as the research procedure sees it. A replaced figure is left out: the later one applies. */
+export const storedFacts: NonNullable<Deps["library"]> = {
+  index: heldIndex(),
+  facts: (exam, field, year) => examFacts(exam, { fields: [field], year }).filter(f => !f.replacedBy).map(f => ({
+    name: examById(exam)!.name + " " + f.year + ": " + f.label, value: f.value, quote: f.quote, page: f.page, url: f.url, title: f.title,
+    date: f.date || undefined, official: true, stored: f.read })),
+};
+
 /** The whole procedure for one question. A project step can call this with its own signal and time. */
 export async function deepResearch(ctx: ToolCtx, question: string, options: { signal?: AbortSignal; budget?: number } = {}): Promise<Report> {
   const budget = options.budget ?? BUDGET;
@@ -61,7 +70,7 @@ export async function deepResearch(ctx: ToolCtx, question: string, options: { si
   };
   let failure: unknown;
   const deps: Deps = {
-    today: todayIST(ctx.now), signal, deadline, allow, official: officialSite,
+    today: todayIST(ctx.now), signal, deadline, allow, official: officialSite, library: storedFacts,
     authorities: authorities.map(({ id, about }) => ({ id, about })),
     ask: async (system, prompt, limit = 45_000, stop) => {
       try {
@@ -125,12 +134,15 @@ export function reportParts(report: Report, today: string) {
     return { id: source(url), url, title: claim.title, date: shown(claim.date), official: claim.official, kind: sourceKind(claim) };
   });
   const c = report.checked;
-  const checked = !report.claims.length && !c.claims ? "No figure was found, so there was nothing to check."
+  const checked = report.stored?.facts && !c.claims ? "The stored figures were each found again on the named page of the official document when the library was built."
+    : !report.claims.length && !c.claims ? "No figure was found, so there was nothing to check."
     : "Checked: " + c.passage + " of " + c.claims + " figures matched their passage in the " + (report.claims.some(x => x.copy) ? "page or its search copy" : "document") + " word for word" +
       (c.skipped ? ". The second reading did not run" : "; a second reading of " + c.recheck + " corrected " + c.corrected) +
       "; " + c.removed + " unsupported " + (c.removed === 1 ? "figure was" : "figures were") + " removed" +
       (c.sentences ? " and " + c.sentences + " unsupported " + (c.sentences === 1 ? "sentence" : "sentences") : "") + ".";
-  const limit = [report.searched ? "" : "The web search was not available just now, so only official lists, notices and links inside them were followed.",
+  const held = report.stored?.facts ? report.stored.facts + " of these figures come from the stored exam library, copied from official documents as read on " + shown(report.stored.read) +
+    "; a later notice may have changed dates, posts or cut-offs, so confirm them on the official list." : "";
+  const limit = [held, report.searched || (report.stored?.facts && !report.rounds) ? "" : "The web search was not available just now, so only official lists, notices and links inside them were followed.",
     report.claims.some(c => c.copy) ? "Figures marked search copy were read from the web search's copy because the file did not open or was not needed; please confirm them at the link." : ""].filter(Boolean).join(" ");
   // The chat shows a few facts of every part, the table all of them.
   const first = report.parts.flatMap(p => report.claims.filter(c => c.part === p.id).slice(0, Math.max(2, Math.floor(14 / report.parts.length))));
@@ -174,7 +186,7 @@ const input = z.strictObject({
 
 registerTool(defineTool({
   name: "deep_research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Deep research on public information: searches the web and official sites. Use it instead of research whenever the person says research, asks for official pages or sources, or asks to find out everything, and when the person asks to research something deeply or thoroughly, asks several things about an exam, scheme or topic at once (notification, dates, vacancies, pattern, cut-offs of several years), compares things, or wants a researched report with sources. Takes about a minute and a half, reads official notices and result PDFs, checks every figure and delivers the finished answer, table and file. Call it once; do not call research or make_file for the same content. For a handout, notes, worksheet or slides built on the research, call it without file and then make_file once.",
+  description: "Deep research on public information: reads the stored exam library first, then searches the web and official sites for what it lacks. For a single fact about an exam that exam_facts lists use exam_facts instead. Use it instead of research whenever the person says research, asks for official pages or sources, or asks to find out everything, and when the person asks to research something deeply or thoroughly, asks several things about an exam, scheme or topic at once (notification, dates, vacancies, pattern, cut-offs of several years), compares things, or wants a researched report with sources. Takes about a minute and a half, reads official notices and result PDFs, checks every figure and delivers the finished answer, table and file. Call it once; do not call research or make_file for the same content. For a handout, notes, worksheet or slides built on the research, call it without file and then make_file once.",
   async prepare(ctx, { question, file }) {
     const report = await deepResearch(ctx, question);
     const today = todayIST(ctx.now);

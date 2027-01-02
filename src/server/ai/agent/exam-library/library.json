@@ -1,0 +1,2126 @@
+{
+ "documents": {
+  "cgl-ak26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/writeup_04112026.pdf",
+   "title": "CGL 2026 Tier-I: tentative answer keys write-up",
+   "date": "2026-11-04",
+   "read": "2027-01-02"
+  },
+  "cgl-n25": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/CGLE_2025%20Notice_Approved%20final_09062025.pdf",
+   "title": "Notice of Combined Graduate Level Examination, 2025",
+   "date": "2025-06-09",
+   "read": "2027-01-02"
+  },
+  "cgl-n26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_cgl_2026.pdf",
+   "title": "Notice of Combined Graduate Level Examination, 2026",
+   "date": "2026-05-21",
+   "read": "2027-01-02"
+  },
+  "cgl-r24t1": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Result%20Write-up%20CGLE%202024%20Tier%20I_51224.pdf",
+   "title": "CGL 2024 Tier-I result write-up",
+   "date": "2024-12-05",
+   "read": "2027-01-02"
+  },
+  "cgl-r25f": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/writeup_14052026.pdf",
+   "title": "CGL 2025 final result write-up",
+   "date": "2026-05-14",
+   "read": "2027-01-02"
+  },
+  "cgl-r25t1": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/writeup_181225.pdf",
+   "title": "CGL 2025 Tier-I result write-up",
+   "date": "2025-12-18",
+   "read": "2027-01-02"
+  },
+  "cgl-r25t1c": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Corrigendum.pdf",
+   "title": "Corrigendum to CGL 2025 Tier-I result write-up",
+   "date": "2026-01-14",
+   "read": "2027-01-02"
+  },
+  "cgl-re26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/CGLE_Reopen_23062026.pdf",
+   "title": "Reopening of online application window, CGL 2026",
+   "date": "2026-06-23",
+   "read": "2027-01-02"
+  },
+  "cgl-v25": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/CGLE_2025_Final_Vacancies_09032026.pdf",
+   "title": "Final vacancies of CGL 2025 (as on 06.03.2026)",
+   "date": "2026-03-06",
+   "read": "2027-01-02"
+  },
+  "cgl-v26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Tentative_vacancy_CGLE2026_24092026.pdf",
+   "title": "Tentative vacancies of CGL 2026 as on 24.09.2026",
+   "date": "2026-09-24",
+   "read": "2027-01-02"
+  },
+  "chsl-n25": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_chsl_2025.pdf",
+   "title": "Notice of Combined Higher Secondary Level Examination, 2025",
+   "date": "2025-06-23",
+   "read": "2027-01-02"
+  },
+  "chsl-n26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_chsle_2026.pdf",
+   "title": "Notice of Combined Higher Secondary (10+2) Level Examination, 2026",
+   "date": "2026-09-07",
+   "read": "2027-01-02"
+  },
+  "chsl-r25t1": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/writeup_27022026.pdf",
+   "title": "CHSL 2025 Tier-I result write-up",
+   "date": "2026-02-27",
+   "read": "2027-01-02"
+  },
+  "chsl-v25": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/final_vacancies_18062026.pdf",
+   "title": "Final vacancies of CHSL 2025 (as on 18.06.2026)",
+   "date": "2026-06-18",
+   "read": "2027-01-02"
+  },
+  "ssc-sch-1001": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_01102026.pdf",
+   "title": "Important Notice: schedule of examinations",
+   "date": "2026-10-01",
+   "read": "2027-01-02"
+  },
+  "upc-c25": {
+   "url": "https://www.uppbpb.gov.in/FilesUploaded/Notice/20260105182150533dbb2e665-07ea-428e-972a-9f75e7701fcf.pdf",
+   "title": "Corrigendum: one-time 3 year age relaxation, constable 2025",
+   "date": "2026-01-05",
+   "read": "2027-01-02"
+  },
+  "upc-n25": {
+   "url": "https://www.uppbpb.gov.in/FilesUploaded/Notice/CONSTABLE-VIGYAPTIc7be0cc8-3365-471e-9237-447c528d341a.pdf",
+   "title": "Constable Civil Police and equivalent posts, direct recruitment 2025 notice",
+   "date": "2025-12-31",
+   "read": "2027-01-02"
+  },
+  "upc-n26": {
+   "url": "https://www.uppbpb.gov.in/FilesUploaded/Notice/Notice_Constable_2026eb1b9005-fc79-4111-bc25-4b935dc60727.pdf",
+   "title": "Constable Civil Police direct recruitment 2026 notice (विज्ञप्ति)",
+   "date": "2026-12-10",
+   "read": "2027-01-02"
+  },
+  "upc-r25": {
+   "url": "https://www.uppbpb.gov.in/FilesUploaded/Notice/const%2014%20Oct%202026c0201978-124f-4557-9c66-e162a881cb82.pdf",
+   "title": "Constable 2025 final selection result and cut-offs",
+   "date": "2026-10-14",
+   "read": "2027-01-02"
+  },
+  "upsi-n26": {
+   "url": "https://www.uppbpb.gov.in/FilesUploaded/Notice/1-%20Application%20Form%20Vigyapti%20Dated-04.12.20261e36f29e-6d40-44e1-afef-f0d3ddc6d69f.pdf",
+   "title": "Sub Inspector Civil Police and equivalent posts, direct recruitment 2026 notice",
+   "date": "2026-12-04",
+   "read": "2027-01-02"
+  },
+  "upsi-r25": {
+   "url": "https://www.uppbpb.gov.in/FilesUploaded/Notice/14-07-2026%20UPSI2025%20VIGYPTI944a5675-a3d4-4ac6-a52f-f476f72e81c1.pdf",
+   "title": "Sub Inspector 2025 final selection result and cut-offs",
+   "date": "2026-07-14",
+   "read": "2027-01-02"
+  },
+  "usc-lek-final": {
+   "url": "https://upsssc.gov.in/ViewPdf.aspx?VhtpomIDgByWC47UUrRc+1WdaXeFT0UZngdaHVxaiW8=",
+   "title": "Lekhpal main examination (advertisement 02-Exam/2025) final selection result and cut-offs",
+   "date": "2026-12-17",
+   "read": "2027-01-02"
+  },
+  "usc-pet-res": {
+   "url": "https://upsssc.gov.in/ViewPdf.aspx?ndTdyHBdGC/BPKL98WvIyJfmLPu0ElHr4yNnAe+pzm4=",
+   "title": "PET-2026 written examination score/result notice (advertisement 16-Exam/2026)",
+   "date": "2026-12-30",
+   "read": "2027-01-02"
+  }
+ },
+ "exams": [
+  {
+   "id": "ssc-cgl",
+   "name": "SSC CGL (Combined Graduate Level Examination)",
+   "body": "SSC",
+   "list": "https://ssc.gov.in/home/notice-board",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Notice file number",
+     "value": "HQ-C11018/1/2026-C-1",
+     "doc": "cgl-n26",
+     "page": 2,
+     "quote": "F. No. HQ-C11018/1/2026-C-1"
+    },
+    {
+     "field": "notice_date",
+     "year": "2026",
+     "label": "Notice uploaded on",
+     "value": "21-05-2026",
+     "doc": "cgl-n26",
+     "page": 1,
+     "quote": "on 21-05-2026)"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online applications (original window)",
+     "value": "21.05.2026 to 22.06.2026",
+     "doc": "cgl-n26",
+     "page": 1,
+     "quote": "Dates for submission of online applications 21.05.2026 to 22.06.2026"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Window re-opened from",
+     "value": "23.06.2026 (23:00 hours) to 25.06.2026 (23:00 hours)",
+     "doc": "cgl-re26",
+     "page": 1,
+     "quote": "re-open the window for submission of online applications for the Combined Graduate Level Examination, 2026 for two days i.e. from 23.06.2026 (23:00 hours) to 25.06.2026 (23:00 hours)"
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Application correction window",
+     "value": "29.06.2026 to 01.07.2026",
+     "doc": "cgl-n26",
+     "page": 1,
+     "quote": "29.06.2026 to 01.07.2026",
+     "replacedBy": "cgl-re26"
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Application correction window",
+     "value": "01.07.2026 to 03.07.2026",
+     "doc": "cgl-re26",
+     "page": 1,
+     "quote": "will now be opened from 01.07.2026 to 03.07.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Tier-I tentative month in the notice",
+     "value": "August-September, 2026",
+     "doc": "cgl-n26",
+     "page": 1,
+     "quote": "August-September, 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Tier-I as held",
+     "value": "from 30.09.2026 to 28.10.2026",
+     "doc": "cgl-ak26",
+     "page": 1,
+     "quote": "was conducted by the Commission from 30.09.2026 to 28.10.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Tier-II tentative month",
+     "value": "December, 2026",
+     "doc": "cgl-n26",
+     "page": 1,
+     "quote": "December, 2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total vacancies (approximate, in the notice)",
+     "value": "12,256",
+     "doc": "cgl-n26",
+     "page": 5,
+     "quote": "There are approx.12,256 vacancies"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total vacancies (tentative; columns UR SC ST OBC EWS Total)",
+     "value": "10731",
+     "doc": "cgl-v26",
+     "page": 3,
+     "quote": "TOTAL 4412 1715 804 2772 1028 10731"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Posts with limit 18-27 years: born",
+     "value": "earlier than 02-08-1999 and not later than 01-08-2008",
+     "doc": "cgl-n26",
+     "page": 6,
+     "quote": "earlier than 02-08-1999 and not later than 01-08-2008"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Posts with limit 20-30 years: born",
+     "value": "earlier than 02-08-1996 and not later than 01-08-2006",
+     "doc": "cgl-n26",
+     "page": 6,
+     "quote": "earlier than 02-08-1996 and not later than 01-08-2006"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Posts with limit 18-30 years",
+     "value": "18-30 years",
+     "doc": "cgl-n26",
+     "page": 6,
+     "quote": "limit is 18-30 years"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Posts with limit 18-32 years: born",
+     "value": "earlier than 02-08-1994 and not later than 01-08-2008",
+     "doc": "cgl-n26",
+     "page": 7,
+     "quote": "earlier than 02-08-1994 and not later than 01-08-2008"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Upper age relaxation SC/ST",
+     "value": "5 years",
+     "doc": "cgl-n26",
+     "page": 7,
+     "quote": "SC/ST 5 years"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Upper age relaxation OBC",
+     "value": "3 years",
+     "doc": "cgl-n26",
+     "page": 7,
+     "quote": "OBC 3 years"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "General qualification, most posts (Assistant Audit Officer shown; some posts need specific subjects)",
+     "value": "Degree from a recognized University or Institute",
+     "doc": "cgl-n26",
+     "page": 14,
+     "quote": "Degree from a recognized University or Institute"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Only some posts (Inspector/Sub-Inspector): male height, Central Excise/Examiner/Preventive Officer/CBN",
+     "value": "157.5 cm",
+     "doc": "cgl-n26",
+     "page": 116,
+     "quote": "Height 157.5 cm"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Same posts: female height",
+     "value": "152 cms",
+     "doc": "cgl-n26",
+     "page": 116,
+     "quote": "Height: 152 cms"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Same posts: male walking test",
+     "value": "1600 metres in 15 minutes",
+     "doc": "cgl-n26",
+     "page": 116,
+     "quote": "1600 metres in 15 minutes"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Same posts: female walking test",
+     "value": "1 Km. in 20 minutes",
+     "doc": "cgl-n26",
+     "page": 116,
+     "quote": "1 Km. in 20 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I General Intelligence and Reasoning (questions, marks)",
+     "value": "25 50",
+     "doc": "cgl-n26",
+     "page": 25,
+     "quote": "A. General Intelligence and Reasoning 25 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I General Awareness (questions, marks)",
+     "value": "25 50",
+     "doc": "cgl-n26",
+     "page": 25,
+     "quote": "B. General Awareness 25 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I Quantitative Aptitude (questions, marks)",
+     "value": "25 50",
+     "doc": "cgl-n26",
+     "page": 25,
+     "quote": "C. Quantitative Aptitude 25 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I English Comprehension (questions, marks)",
+     "value": "25 50",
+     "doc": "cgl-n26",
+     "page": 25,
+     "quote": "D. English Comprehension 25 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I time",
+     "value": "1 hour",
+     "doc": "cgl-n26",
+     "page": 25,
+     "quote": "1 hour (with sectional timer of 15 minutes for each subject)"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I negative marking",
+     "value": "negative marking of 0.50 marks for each wrong answer",
+     "doc": "cgl-n26",
+     "page": 25,
+     "quote": "negative marking of 0.50 marks for each wrong answer"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-II negative marking",
+     "value": "negative marking of 1 mark for each wrong answer in Section-I, Section-II and Section-III of Paper-I and of 0.50 marks for each wrong answer in Paper-II and Paper-III",
+     "doc": "cgl-n26",
+     "page": 29,
+     "quote": "negative marking of 1 mark for each wrong answer in Section-I, Section-II and Section-III of Paper-I and of 0.50 marks for each wrong answer in Paper-II and Paper-III"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Tier-I General Intelligence & Reasoning",
+     "value": "questions of both verbal and non-verbal type",
+     "doc": "cgl-n26",
+     "page": 30,
+     "quote": "questions of both verbal and non-verbal type"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Tier-I General Awareness",
+     "value": "general awareness of the environment around him and its application to society",
+     "doc": "cgl-n26",
+     "page": 30,
+     "quote": "general awareness of the environment around him and its application to society"
+    },
+    {
+     "field": "notice_number",
+     "year": "2025",
+     "label": "Notice file number",
+     "value": "HQ-C11018/1/2025-C-1",
+     "doc": "cgl-n25",
+     "page": 1,
+     "quote": "F. No. HQ-C11018/1/2025-C-1"
+    },
+    {
+     "field": "application_dates",
+     "year": "2025",
+     "label": "Online applications",
+     "value": "09-06-2025 to 04-07-2025",
+     "doc": "cgl-n25",
+     "page": 1,
+     "quote": "Dates for submission of online applications 09-06-2025 to 04-07-2025"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Tier-I as held",
+     "value": "from 12.09.2025 to 26.09.2025 and on 14.10.2025 (Re-examination)",
+     "doc": "cgl-r25t1",
+     "page": 1,
+     "quote": "from 12.09.2025 to 26.09.2025 and on 14.10.2025 (Re-examination)"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Total vacancies (approximate, in the notice)",
+     "value": "14582",
+     "doc": "cgl-n25",
+     "page": 4,
+     "quote": "There are approx. 14582 vacancies"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Total vacancies (final; columns UR SC ST OBC EWS Total)",
+     "value": "15125",
+     "doc": "cgl-v25",
+     "page": 4,
+     "quote": "TOTAL 6459 2223 1134 3834 1475 15125"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Candidates shortlisted in the final result",
+     "value": "15,118",
+     "doc": "cgl-r25f",
+     "page": 1,
+     "quote": "A total of 15,118 candidates"
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "Posts with limit 18-27 years: born not earlier",
+     "value": "than 02-08-1998 and not later than 01-08- 2007",
+     "doc": "cgl-n25",
+     "page": 5,
+     "quote": "than 02-08-1998 and not later than 01-08- 2007"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, UR",
+     "value": "136.83159",
+     "doc": "cgl-r25t1",
+     "page": 2,
+     "quote": "UR 136.83159",
+     "replacedBy": "cgl-r25t1c"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, UR",
+     "value": "136.40215",
+     "doc": "cgl-r25t1c",
+     "page": 2,
+     "quote": "UR 136.83159 20035* 136.40215"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, OBC",
+     "value": "130.36617",
+     "doc": "cgl-r25t1c",
+     "page": 2,
+     "quote": "OBC 130.36617"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, EWS",
+     "value": "127.41630",
+     "doc": "cgl-r25t1c",
+     "page": 2,
+     "quote": "EWS 127.41630"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, SC",
+     "value": "114.97063",
+     "doc": "cgl-r25t1",
+     "page": 2,
+     "quote": "SC 114.97063",
+     "replacedBy": "cgl-r25t1c"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, SC",
+     "value": "115.02843",
+     "doc": "cgl-r25t1c",
+     "page": 2,
+     "quote": "SC 114.97063 25338 115.02843"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, ST",
+     "value": "106.38576",
+     "doc": "cgl-r25t1c",
+     "page": 2,
+     "quote": "ST 106.36936 11729 106.38576"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, Junior Statistical Officer, UR",
+     "value": "153.46108",
+     "doc": "cgl-r25t1",
+     "page": 1,
+     "quote": "UR 153.46108"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final result: cut-offs are given post by post in the write-up",
+     "value": "cut-off details of the last selected candidates",
+     "doc": "cgl-r25f",
+     "page": 2,
+     "quote": "cut-off details of the last selected candidates against each post"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, SC",
+     "value": "126.45554",
+     "doc": "cgl-r24t1",
+     "page": 2,
+     "quote": "SC 126.45554"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, ST",
+     "value": "111.88930",
+     "doc": "cgl-r24t1",
+     "page": 2,
+     "quote": "ST 111.88930"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, all posts other than JSO and SI Gr-II, OBC",
+     "value": "146.26291",
+     "doc": "cgl-r24t1",
+     "page": 2,
+     "quote": "OBC 146.26291"
+    }
+   ],
+   "missing": [
+    {
+     "field": "posts_up",
+     "year": "2026",
+     "label": "Posts in Uttar Pradesh",
+     "looked": "Notice para 3.1 says State-wise vacancies are not collected by SSC (cgl-n26 p.5)"
+    },
+    {
+     "field": "cutoff",
+     "year": "2023",
+     "label": "Cut-off marks of CGL 2023",
+     "looked": "SSC public notice and result lists (ssc.gov.in), which showed no CGL 2023 result write-up on 2 Jan 2027"
+    }
+   ]
+  },
+  {
+   "id": "ssc-chsl",
+   "name": "SSC CHSL (Combined Higher Secondary 10+2 Level Examination)",
+   "body": "SSC",
+   "list": "https://ssc.gov.in/home/notice-board",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Notice file number",
+     "value": "HQ-C1102/5/2026-C-1",
+     "doc": "chsl-n26",
+     "page": 1,
+     "quote": "F. No. HQ-C1102/5/2026-C-1"
+    },
+    {
+     "field": "notice_date",
+     "year": "2026",
+     "label": "Notice uploaded on",
+     "value": "07-09-2026",
+     "doc": "chsl-n26",
+     "page": 1,
+     "quote": "on 07-09-2026)"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online applications",
+     "value": "07.09.2026 to 07.10.2026",
+     "doc": "chsl-n26",
+     "page": 1,
+     "quote": "07.09.2026 to 07.10.2026"
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Application correction window",
+     "value": "14.10.2026 to 16.10.2026",
+     "doc": "chsl-n26",
+     "page": 1,
+     "quote": "14.10.2026 to 16.10.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Tier-I (announced after the notice)",
+     "value": "30th November, to 31st December, 2026",
+     "doc": "ssc-sch-1001",
+     "page": 1,
+     "quote": "30th November, to 31st December, 2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total vacancies (approximate, tentative)",
+     "value": "2536",
+     "doc": "chsl-n26",
+     "page": 2,
+     "quote": "There are approx. 2536 tentative vacancies"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age limit 18-27 years: born",
+     "value": "not before 02-08-1999 and not later than 01-08-2008",
+     "doc": "chsl-n26",
+     "page": 4,
+     "quote": "born not before 02-08-1999 and not later than 01-08-2008"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Upper age relaxation SC/ST",
+     "value": "5 years",
+     "doc": "chsl-n26",
+     "page": 4,
+     "quote": "SC/ ST 5 years"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Upper age relaxation OBC",
+     "value": "3 years",
+     "doc": "chsl-n26",
+     "page": 4,
+     "quote": "OBC 3 years"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Qualification",
+     "value": "passed 12th Standard or equivalent examination",
+     "doc": "chsl-n26",
+     "page": 10,
+     "quote": "passed 12th Standard or equivalent examination"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I English Language (questions/ marks)",
+     "value": "25/ 50",
+     "doc": "chsl-n26",
+     "page": 16,
+     "quote": "English Language 25/ 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I General Intelligence (questions/ marks)",
+     "value": "25/ 50",
+     "doc": "chsl-n26",
+     "page": 17,
+     "quote": "General Intelligence 25/ 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I Quantitative Aptitude (questions/ marks)",
+     "value": "25/ 50",
+     "doc": "chsl-n26",
+     "page": 17,
+     "quote": "Quantitative Aptitude 25/ 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I General Awareness (questions/ marks)",
+     "value": "25/ 50",
+     "doc": "chsl-n26",
+     "page": 17,
+     "quote": "General Awareness 25/ 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I time",
+     "value": "60 Minutes",
+     "doc": "chsl-n26",
+     "page": 16,
+     "quote": "60 Minutes (with sectional"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-I negative marking",
+     "value": "negative marking of 0.50 marks for each wrong answer",
+     "doc": "chsl-n26",
+     "page": 17,
+     "quote": "negative marking of 0.50 marks for each wrong answer"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Tier-II negative marking",
+     "value": "negative marking of 1 mark for each wrong answer",
+     "doc": "chsl-n26",
+     "page": 19,
+     "quote": "negative marking of 1 mark for each wrong answer"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Tier-I English Language",
+     "value": "Spot the Error, Fill in the Blanks, Synonyms/ Homonyms, Antonyms",
+     "doc": "chsl-n26",
+     "page": 21,
+     "quote": "Spot the Error, Fill in the Blanks, Synonyms/ Homonyms, Antonyms"
+    },
+    {
+     "field": "notice_number",
+     "year": "2025",
+     "label": "Notice file number",
+     "value": "HQ-C1102/9/2025-C-1",
+     "doc": "chsl-n25",
+     "page": 1,
+     "quote": "F. No. HQ-C1102/9/2025-C-1"
+    },
+    {
+     "field": "application_dates",
+     "year": "2025",
+     "label": "Online applications",
+     "value": "23.06.2025 to 18.07.2025",
+     "doc": "chsl-n25",
+     "page": 1,
+     "quote": "23.06.2025 to 18.07.2025"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Tier-I as held",
+     "value": "from 12.11.2025 to 30.11.2025",
+     "doc": "chsl-r25t1",
+     "page": 1,
+     "quote": "from 12.11.2025 to 30.11.2025"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Total vacancies (approximate, in the notice)",
+     "value": "3131",
+     "doc": "chsl-n25",
+     "page": 2,
+     "quote": "There are approx. 3131 tentative vacancies"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Total vacancies (final)",
+     "value": "3522",
+     "doc": "chsl-v25",
+     "page": 8,
+     "quote": "3522"
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "Age limit 18-27 years: born",
+     "value": "not before 02-01-1999 and not later than 01-01-2008",
+     "doc": "chsl-n25",
+     "page": 4,
+     "quote": "born not before 02-01-1999 and not later than 01-01-2008"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, LDC/JSA, UR",
+     "value": "144.25858",
+     "doc": "chsl-r25t1",
+     "page": 1,
+     "quote": "UR 144.25858"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, LDC/JSA, OBC",
+     "value": "143.83055",
+     "doc": "chsl-r25t1",
+     "page": 1,
+     "quote": "OBC 143.83055"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, LDC/JSA, EWS",
+     "value": "141.42492",
+     "doc": "chsl-r25t1",
+     "page": 1,
+     "quote": "EWS 141.42492"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, LDC/JSA, SC",
+     "value": "125.40250",
+     "doc": "chsl-r25t1",
+     "page": 1,
+     "quote": "SC 125.40250"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, LDC/JSA, ST",
+     "value": "115.25399",
+     "doc": "chsl-r25t1",
+     "page": 1,
+     "quote": "ST 115.25399"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Tier-I, DEO (Science Stream), UR",
+     "value": "169.54438",
+     "doc": "chsl-r25t1",
+     "page": 2,
+     "quote": "UR 169.54438"
+    }
+   ],
+   "missing": [
+    {
+     "field": "posts_up",
+     "year": "2026",
+     "label": "Posts in Uttar Pradesh",
+     "looked": "Notice para 2.1 says State-wise vacancies are not collected by SSC (chsl-n26 p.2)"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I cut-off marks of CHSL 2024",
+     "looked": "SSC public notice and result lists (ssc.gov.in), which showed no CHSL 2024 Tier-I write-up on 2 Jan 2027"
+    },
+    {
+     "field": "cutoff",
+     "year": "2023",
+     "label": "Cut-off marks of CHSL 2023",
+     "looked": "SSC public notice and result lists (ssc.gov.in)"
+    }
+   ]
+  },
+  {
+   "id": "up-police-constable",
+   "name": "UP Police Constable (Civil Police and equivalent), UPPBPB",
+   "body": "UPPBPB",
+   "list": "https://www.uppbpb.gov.in/Home/Notice",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Notice number (PRPB-B, constable cadre)",
+     "value": "18 / 2026",
+     "doc": "upc-n26",
+     "page": 1,
+     "quote": "18 / 2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Last date of online application",
+     "value": "10-01-2027",
+     "doc": "upc-n26",
+     "page": 2,
+     "quote": "10-01-2027",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online application opens",
+     "value": "11-12-2026",
+     "doc": "upc-n26",
+     "page": 2,
+     "quote": "11-12-2026",
+     "scanned": true
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Last date for adjustment of fee already paid",
+     "value": "13-01-2027",
+     "doc": "upc-n26",
+     "page": 2,
+     "quote": "13-01-2027",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts: Constable Civil Police (men and women)",
+     "value": "2060",
+     "doc": "upc-n26",
+     "page": 1,
+     "quote": "2060",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts: Constable Special Security Force (men only)",
+     "value": "894",
+     "doc": "upc-n26",
+     "page": 1,
+     "quote": "894",
+     "scanned": true
+    },
+    {
+     "field": "posts_up",
+     "year": "2026",
+     "label": "These are Uttar Pradesh Police posts; Civil Police posts for unreserved category",
+     "value": "825",
+     "doc": "upc-n26",
+     "page": 1,
+     "quote": "825",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "General/EWS male: born from",
+     "value": "2/7/2004",
+     "doc": "upc-n26",
+     "page": 4,
+     "quote": "2/7/2004",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "General/EWS male and female: born up to",
+     "value": "1/7/2008",
+     "doc": "upc-n26",
+     "page": 4,
+     "quote": "1/7/2008",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "General/EWS female: born from",
+     "value": "2/7/2001",
+     "doc": "upc-n26",
+     "page": 4,
+     "quote": "2/7/2001",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "SC (with relaxation) male: born from",
+     "value": "2/7/1999",
+     "doc": "upc-n26",
+     "page": 4,
+     "quote": "2/7/1999",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "SC (with relaxation) female: born from",
+     "value": "2/7/1996",
+     "doc": "upc-n26",
+     "page": 4,
+     "quote": "2/7/1996",
+     "scanned": true
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Qualification: 12th class (Intermediate) from a recognised board, or equivalent",
+     "value": "बारहवीं कक्षा",
+     "doc": "upc-n26",
+     "page": 3,
+     "quote": "बारहवीं कक्षा",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male height, General/OBC/SC (cm)",
+     "value": "168",
+     "doc": "upc-n26",
+     "page": 9,
+     "quote": "168",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male height, ST (cm)",
+     "value": "160",
+     "doc": "upc-n26",
+     "page": 9,
+     "quote": "160",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female height, General/OBC/SC (cm)",
+     "value": "152",
+     "doc": "upc-n26",
+     "page": 9,
+     "quote": "152",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female height, ST (cm)",
+     "value": "147",
+     "doc": "upc-n26",
+     "page": 9,
+     "quote": "147",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female minimum weight (kg)",
+     "value": "40",
+     "doc": "upc-n26",
+     "page": 10,
+     "quote": "40",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male running test: 4.8 km in (minutes)",
+     "value": "25",
+     "doc": "upc-n26",
+     "page": 10,
+     "quote": "25",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female running test: 2.4 km in (minutes)",
+     "value": "14",
+     "doc": "upc-n26",
+     "page": 10,
+     "quote": "14",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: total marks",
+     "value": "300",
+     "doc": "upc-n26",
+     "page": 6,
+     "quote": "300",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: total questions",
+     "value": "150",
+     "doc": "upc-n26",
+     "page": 7,
+     "quote": "150",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: time (hours)",
+     "value": "02",
+     "doc": "upc-n26",
+     "page": 6,
+     "quote": "02",
+     "scanned": true
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Subject 1",
+     "value": "General Knowledge",
+     "doc": "upc-n26",
+     "page": 27,
+     "quote": "General Knowledge",
+     "scanned": true
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Subject 2",
+     "value": "General Hindi",
+     "doc": "upc-n26",
+     "page": 27,
+     "quote": "General Hindi",
+     "scanned": true
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Subject 3",
+     "value": "Numerical and Mental Ability",
+     "doc": "upc-n26",
+     "page": 27,
+     "quote": "Numerical and Mental Ability",
+     "scanned": true
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Subject 4",
+     "value": "Reasoning Ability",
+     "doc": "upc-n26",
+     "page": 28,
+     "quote": "Reasoning Ability",
+     "scanned": true
+    },
+    {
+     "field": "notice_number",
+     "year": "2025",
+     "label": "Notice number (PRPB-B, constable cadre)",
+     "value": "07 / 2025",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "07 / 2025",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2025",
+     "label": "Online application: 31-12-2025 to",
+     "value": "30-01-2026",
+     "doc": "upc-n25",
+     "page": 3,
+     "quote": "30-01-2026",
+     "scanned": true
+    },
+    {
+     "field": "correction_dates",
+     "year": "2025",
+     "label": "Last date for adjustment of fee already paid",
+     "value": "02-02-2026",
+     "doc": "upc-n25",
+     "page": 3,
+     "quote": "02-02-2026",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Total posts, all cadres, as stated in the corrigendum",
+     "value": "32679",
+     "doc": "upc-c25",
+     "page": 1,
+     "quote": "32679",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: Constable Civil Police",
+     "value": "10469",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "10469",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: Constable PAC / Armed Police",
+     "value": "15131",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "15131",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: Constable Special Security Force",
+     "value": "1341",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "1341",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: woman constable, Mahila Battalion",
+     "value": "2282",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "2282",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: jail warder (male)",
+     "value": "3279",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "3279",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "After corrigendum, SC/ST/OBC male: born from",
+     "value": "2.7.1995",
+     "doc": "upc-c25",
+     "page": 1,
+     "quote": "2.7.1995",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "After corrigendum, SC/ST/OBC female: born from",
+     "value": "2.7.1992",
+     "doc": "upc-c25",
+     "page": 1,
+     "quote": "2.7.1992",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "After corrigendum: born up to",
+     "value": "1.7.2007",
+     "doc": "upc-c25",
+     "page": 1,
+     "quote": "1.7.2007",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Written exam held (6 shifts)",
+     "value": "08, 09 तथा 10 जून, 2026",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "08, 09 तथा 10 जून, 2026",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Document verification and physical standard test held",
+     "value": "17-08-2026 से 31-08-2026",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "17-08-2026 से 31-08-2026",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Physical efficiency test held",
+     "value": "01-10-2026 से 11-10-2026",
+     "doc": "upc-r25",
+     "page": 1,
+     "quote": "01-10-2026 से 11-10-2026",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, unreserved (normalised marks)",
+     "value": "266.57849",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "266.57849",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, EWS",
+     "value": "261.59726",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "261.59726",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, unreserved women",
+     "value": "262.30755",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "262.30755",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, PAC, EWS",
+     "value": "253.86618",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "253.86618",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Other Backward Class (normalised marks)",
+     "value": "263.7037",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "263.7037",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Scheduled Caste (normalised marks)",
+     "value": "252.81045",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "252.81045",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Scheduled Tribe (normalised marks)",
+     "value": "238.28209",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "238.28209",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, EWS women (normalised marks)",
+     "value": "257.12296",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "257.12296",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Other Backward Class women (normalised marks)",
+     "value": "258.03661",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "258.03661",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Scheduled Caste women (normalised marks)",
+     "value": "247.35926",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "247.35926",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, PAC, unreserved (normalised marks)",
+     "value": "258.58176",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "258.58176",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, PAC, Other Backward Class (normalised marks)",
+     "value": "255.90114",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "255.90114",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, PAC, Scheduled Caste (normalised marks)",
+     "value": "244.74572",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "244.74572",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, PAC, Scheduled Tribe (normalised marks)",
+     "value": "226.18425",
+     "doc": "upc-r25",
+     "page": 2,
+     "quote": "226.18425",
+     "scanned": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking in the written exam",
+     "looked": "2026 constable notice pages 6-7 (written exam section) state no negative-marking rule"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Written exam date",
+     "looked": "2026 constable notice and the board's constable notice list on 2 Jan 2027"
+    },
+    {
+     "field": "cutoff",
+     "year": "2023",
+     "label": "Constable 2023 final cut-off",
+     "looked": "uppbpb.gov.in notice list; the linked result file returned HTTP 404 on 2 Jan 2027"
+    }
+   ]
+  },
+  {
+   "id": "upsi",
+   "name": "UP Police Sub Inspector (Civil Police and equivalent), UPPBPB",
+   "body": "UPPBPB",
+   "list": "https://www.uppbpb.gov.in/Home/Notice",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Notice number (PRPB-B, sub inspector cadre)",
+     "value": "25 / 2026",
+     "doc": "upsi-n26",
+     "page": 1,
+     "quote": "25 / 2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online application opens",
+     "value": "05-12-2026",
+     "doc": "upsi-n26",
+     "page": 2,
+     "quote": "05-12-2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Last date of online application",
+     "value": "04-01-2027",
+     "doc": "upsi-n26",
+     "page": 2,
+     "quote": "04-01-2027",
+     "scanned": true
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Last date for adjustment of fee already paid",
+     "value": "07-01-2027",
+     "doc": "upsi-n26",
+     "page": 2,
+     "quote": "07-01-2027",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts: Sub Inspector Civil Police (men and women)",
+     "value": "115",
+     "doc": "upsi-n26",
+     "page": 1,
+     "quote": "115",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts: Platoon Commander PAC / SI Armed Police (men only)",
+     "value": "1513",
+     "doc": "upsi-n26",
+     "page": 1,
+     "quote": "1513",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts: Platoon Commander / SI Special Security Force (men only)",
+     "value": "40",
+     "doc": "upsi-n26",
+     "page": 2,
+     "quote": "40",
+     "scanned": true
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Qualification: graduation from a recognised university, or equivalent",
+     "value": "स्नातक उपाधि",
+     "doc": "upsi-n26",
+     "page": 4,
+     "quote": "स्नातक उपाधि",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Sub Inspector Civil Police: born from",
+     "value": "02-07-1998",
+     "doc": "upsi-n26",
+     "page": 4,
+     "quote": "02-07-1998",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Sub Inspector Civil Police: born up to",
+     "value": "01-07-2005",
+     "doc": "upsi-n26",
+     "page": 4,
+     "quote": "01-07-2005",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: total marks",
+     "value": "400",
+     "doc": "upsi-n26",
+     "page": 7,
+     "quote": "400 अंको",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: total questions",
+     "value": "160",
+     "doc": "upsi-n26",
+     "page": 8,
+     "quote": "160",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: time",
+     "value": "120 मिनट",
+     "doc": "upsi-n26",
+     "page": 8,
+     "quote": "120 मिनट",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Minimum to qualify: 35 percent in each section and this much in total",
+     "value": "50 प्रतिशत",
+     "doc": "upsi-n26",
+     "page": 7,
+     "quote": "50 प्रतिशत",
+     "scanned": true
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Section 1 (40 questions, 100 marks)",
+     "value": "सामान्य हिन्दी",
+     "doc": "upsi-n26",
+     "page": 7,
+     "quote": "सामान्य हिन्दी",
+     "scanned": true
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Section 2 (40 questions, 100 marks): basic law, constitution, general knowledge",
+     "value": "सामान्य ज्ञान",
+     "doc": "upsi-n26",
+     "page": 7,
+     "quote": "सामान्य ज्ञान",
+     "scanned": true
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Section 3 (40 questions, 100 marks): numerical and mental ability",
+     "value": "मानसिक योग्यता",
+     "doc": "upsi-n26",
+     "page": 7,
+     "quote": "मानसिक योग्यता",
+     "scanned": true
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Section 4 (40 questions, 100 marks): mental aptitude, IQ, reasoning",
+     "value": "तार्किक परीक्षा",
+     "doc": "upsi-n26",
+     "page": 7,
+     "quote": "तार्किक परीक्षा",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male height, General/OBC/SC (cm)",
+     "value": "168",
+     "doc": "upsi-n26",
+     "page": 11,
+     "quote": "168",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male height, ST (cm)",
+     "value": "160",
+     "doc": "upsi-n26",
+     "page": 11,
+     "quote": "160",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female height, General/OBC/SC (cm)",
+     "value": "152",
+     "doc": "upsi-n26",
+     "page": 11,
+     "quote": "152",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female height, ST (cm)",
+     "value": "147",
+     "doc": "upsi-n26",
+     "page": 11,
+     "quote": "147",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male chest without expansion, General/OBC/SC (cm)",
+     "value": "79",
+     "doc": "upsi-n26",
+     "page": 11,
+     "quote": "79",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female minimum weight (kg)",
+     "value": "40",
+     "doc": "upsi-n26",
+     "page": 11,
+     "quote": "40 किलोग्राम",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male running test: 4.8 km in (minutes)",
+     "value": "28",
+     "doc": "upsi-n26",
+     "page": 12,
+     "quote": "28 मिनट",
+     "scanned": true
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female running test: 2.4 km in (minutes)",
+     "value": "16",
+     "doc": "upsi-n26",
+     "page": 12,
+     "quote": "16 मिनट",
+     "scanned": true
+    },
+    {
+     "field": "notice_number",
+     "year": "2025",
+     "label": "Notice number (PRPB-B, sub inspector cadre)",
+     "value": "03 / 2025",
+     "doc": "upsi-r25",
+     "page": 1,
+     "quote": "03 / 2025",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: Sub Inspector Civil Police",
+     "value": "4242",
+     "doc": "upsi-r25",
+     "page": 1,
+     "quote": "4242"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: Platoon Commander PAC / SI Armed Police",
+     "value": "135",
+     "doc": "upsi-r25",
+     "page": 1,
+     "quote": "135"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: woman Sub Inspector Civil Police (PAC), Mahila Battalion",
+     "value": "106",
+     "doc": "upsi-r25",
+     "page": 1,
+     "quote": "106"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Written exam held (4 shifts)",
+     "value": "14 तथा 15 मार्च",
+     "doc": "upsi-r25",
+     "page": 1,
+     "quote": "14 तथा 15 मार्च",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Document verification and physical standard test held from",
+     "value": "15.06",
+     "doc": "upsi-r25",
+     "page": 1,
+     "quote": "15.06"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Physical efficiency test held",
+     "value": "29.06.2026 से 04.07.2026",
+     "doc": "upsi-r25",
+     "page": 1,
+     "quote": "29.06.2026 से 04.07.2026",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, unreserved (normalised marks)",
+     "value": "373.93936",
+     "doc": "upsi-r25",
+     "page": 2,
+     "quote": "373.93936"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, EWS (normalised marks)",
+     "value": "369.30522",
+     "doc": "upsi-r25",
+     "page": 2,
+     "quote": "369.30522"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Other Backward Class (normalised marks)",
+     "value": "369.29336",
+     "doc": "upsi-r25",
+     "page": 2,
+     "quote": "369.29336"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Scheduled Caste (normalised marks)",
+     "value": "356.32128",
+     "doc": "upsi-r25",
+     "page": 2,
+     "quote": "356.32128",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Scheduled Tribe (normalised marks)",
+     "value": "341.80217",
+     "doc": "upsi-r25",
+     "page": 2,
+     "quote": "341.80217"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, unreserved women (normalised marks)",
+     "value": "367.53698",
+     "doc": "upsi-r25",
+     "page": 2,
+     "quote": "367.53698"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, EWS women (normalised marks)",
+     "value": "361.75236",
+     "doc": "upsi-r25",
+     "page": 2,
+     "quote": "361.75236"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off, Civil Police, Scheduled Caste women (normalised marks)",
+     "value": "349.51035",
+     "doc": "upsi-r25",
+     "page": 2,
+     "quote": "349.51035"
+    }
+   ],
+   "missing": [
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking",
+     "looked": "2026 notice, pages 7 to 9: none stated"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Written exam date",
+     "looked": "2026 notice: to be announced on the board website"
+    },
+    {
+     "field": "cutoff",
+     "year": "2023",
+     "label": "Cut-off of the recruitment before 2025",
+     "looked": "not searched: the board's current notice list"
+    }
+   ]
+  },
+  {
+   "id": "upsssc-pet",
+   "name": "UPSSSC Preliminary Eligibility Test (PET)",
+   "body": "UPSSSC",
+   "list": "https://upsssc.gov.in/AllNotifications.aspx",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Advertisement number",
+     "value": "16-परीक्षा/2026",
+     "doc": "usc-pet-res",
+     "page": 1,
+     "quote": "16-परीक्षा/2026",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Written exam held",
+     "value": "25.10.2026, 30.10.2026 एवं 01.11.2026",
+     "doc": "usc-pet-res",
+     "page": 1,
+     "quote": "25.10.2026, 30.10.2026 एवं 01.11.2026",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "PET score card stays valid for",
+     "value": "03 वर्ष",
+     "doc": "usc-pet-res",
+     "page": 1,
+     "quote": "03 वर्ष",
+     "scanned": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Application dates",
+     "looked": "upsssc.gov.in notice list of 2 Jan 2027 (33 notices) does not carry the PET-2026 advertisement"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age limit",
+     "looked": "PET-2026 advertisement not obtained"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Educational qualification",
+     "looked": "PET-2026 advertisement not obtained"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Exam pattern and negative marking",
+     "looked": "PET-2026 advertisement not obtained; the syllabus page of upsssc.gov.in refused direct access"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Syllabus",
+     "looked": "the syllabus page of upsssc.gov.in refused direct access (\"No Access Error\")"
+    }
+   ]
+  },
+  {
+   "id": "upsssc-lekhpal",
+   "name": "UPSSSC Lekhpal main examination (Revenue Lekhpal)",
+   "body": "UPSSSC",
+   "list": "https://upsssc.gov.in/AllNotifications.aspx",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2025",
+     "label": "Advertisement number",
+     "value": "02-परीक्षा/2025",
+     "doc": "usc-lek-final",
+     "page": 1,
+     "quote": "02-परीक्षा/2025"
+    },
+    {
+     "field": "application_dates",
+     "year": "2025",
+     "label": "Last date of online application and fee",
+     "value": "28.01.2026",
+     "doc": "usc-lek-final",
+     "page": 1,
+     "quote": "28.01.2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Posts: Revenue Lekhpal, all in Uttar Pradesh",
+     "value": "7994",
+     "doc": "usc-lek-final",
+     "page": 1,
+     "quote": "7994"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Candidates finally selected",
+     "value": "7890",
+     "doc": "usc-lek-final",
+     "page": 1,
+     "quote": "7890"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off marks, unreserved",
+     "value": "61.75",
+     "doc": "usc-lek-final",
+     "page": 59,
+     "quote": "61.75",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off marks, Scheduled Caste",
+     "value": "54.00",
+     "doc": "usc-lek-final",
+     "page": 59,
+     "quote": "54.00",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off marks, Scheduled Tribe",
+     "value": "46.75",
+     "doc": "usc-lek-final",
+     "page": 59,
+     "quote": "46.75",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off marks, Other Backward Class",
+     "value": "60.00",
+     "doc": "usc-lek-final",
+     "page": 59,
+     "quote": "60.00",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off marks, EWS",
+     "value": "58.75",
+     "doc": "usc-lek-final",
+     "page": 59,
+     "quote": "58.75",
+     "scanned": true
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Final cut-off marks, women (horizontal reservation)",
+     "value": "56.50",
+     "doc": "usc-lek-final",
+     "page": 59,
+     "quote": "56.50",
+     "scanned": true
+    }
+   ],
+   "missing": [
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "Age limit",
+     "looked": "advertisement 02-Exam/2025 not obtained (the notice list carries only the recent result)"
+    },
+    {
+     "field": "pattern",
+     "year": "2025",
+     "label": "Exam pattern and negative marking",
+     "looked": "advertisement 02-Exam/2025 not obtained"
+    },
+    {
+     "field": "syllabus",
+     "year": "2025",
+     "label": "Syllabus",
+     "looked": "the syllabus page of upsssc.gov.in refused direct access"
+    }
+   ]
+  }
+ ]
+}
