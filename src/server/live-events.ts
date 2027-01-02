@@ -3,7 +3,7 @@ import type { DB } from "@/db";
 import { batches, liveEvents as events } from "@/db/schema";
 import { can } from "@/lib/permissions";
 import { todayIST } from "@/lib/money";
-import { workableBatches } from "./access";
+import { workableBatchFilter } from "./access";
 import { members } from "./live-members";
 import { branchCond, type Scope } from "./scope";
 
@@ -18,14 +18,16 @@ export async function emitLive(tx: DB, branchId: string, kind: LiveKind, room?: 
     : { batch: batch?.name, name: viewer } });
 }
 
+export function liveBatchFilter(s: Scope) {
+  if (s.role !== "student") return workableBatchFilter(s);
+  return and(branchCond(s, batches.branchId), isNull(batches.deletedAt),
+    sql`exists (select from students st join ${members(sql`${batches.id}`, sql`${todayIST()}::date`)} m on m.student_id=st.id and m.branch_id=st.branch_id
+      where st.user_id=${s.userId} and st.active and st.deleted_at is null and st.branch_id=${batches.branchId})`);
+}
+
 export async function liveBatchIds(db: DB, s: Scope) {
-  if (s.role === "student") {
-    const rows = await db.select({ id: batches.id }).from(batches).where(and(branchCond(s, batches.branchId), isNull(batches.deletedAt),
-      sql`exists (select from students st join ${members(sql`${batches.id}`, sql`${todayIST()}::date`)} m on m.student_id=st.id and m.branch_id=st.branch_id
-        where st.user_id=${s.userId} and st.active and st.deleted_at is null and st.branch_id=${batches.branchId})`));
-    return rows.map(r => r.id);
-  }
-  return (await workableBatches(db, s)).map(b => b.id);
+  const rows = await db.select({ id: batches.id }).from(batches).where(liveBatchFilter(s));
+  return rows.map(r => r.id);
 }
 
 /** Omitted cursor gives the latest page. A cursor, even zero, reads forwards. */
