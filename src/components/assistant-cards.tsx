@@ -1,5 +1,6 @@
 "use client";
 
+import { ProjectCard } from "./assistant-project";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Download, Printer, TriangleAlert } from "lucide-react";
@@ -230,6 +231,7 @@ function Paper({ paper }: { paper: PaperCard }) {
 }
 
 export function RichResult({ card, role }: { card: RichCard; role: Role }) {
+  if (card.type === "project") return <ProjectCard id={card.id} />;
   if (card.type === "paper") return allowedPage(role, card.href) ? <Paper paper={card} /> : null;
   if (card.type === "link") return <Card className="space-y-2 p-4">
     <h3 className="font-bold">{card.title}</h3>

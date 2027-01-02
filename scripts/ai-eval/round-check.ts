@@ -15,6 +15,7 @@ function visible(c: TurnCard): string {
     case "result": return [c.title, c.text, c.columns?.join(" "), c.rows?.flat().join(" ")].join(" ");
     case "preview": return [c.preview.title, ...c.preview.lines.map(l => l.label + " " + l.value)].join(" ");
     case "choices": return c.question + " " + c.options.join(" ");
+    case "project": return ""; // The ID is private. The progress card loads its own data.
     case "sources": return ""; // The answer must address the question independently of the quote.
     case "file": return c.title + " " + c.name;
     case "paper": return c.title + " " + c.questions.map(q => q.body).join(" ");
