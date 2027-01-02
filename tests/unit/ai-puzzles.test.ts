@@ -37,6 +37,13 @@ describe("puzzles the program writes", () => {
   });
 
   it("knows the conventions it prints", () => {
+    // Odd days and leap years against the calendar of the language.
+    const days = (y: number) => (Date.UTC(y + 1, 0, 1) - Date.UTC(y, 0, 1)) / 86_400_000;
+    expect([2025, 2028, 2100, 2400].map((y) => days(y) % 7)).toEqual([1, 2, 1, 2]);
+    // The clock hands minute by minute: at 3:20 they are 20 degrees apart.
+    expect(Math.abs((3 * 60 + 20) * 0.5 - 20 * 6)).toBe(20);
+    expect("ABCDEFGHIJKLMNOPQRSTUVWXYZ"[27 - 3 - 1]).toBe("X");
+    expect((72 * 5) / 18).toBe(20);
     // Facing the centre, right is anticlockwise: with seats clockwise, person 1 right of person 0 sits on the last seat.
     const table = { circle: true, outward: false, size: 4 };
     for (const s of arrangements(table, [{ kind: "right", a: 1, b: 0, gap: 1 }])) expect(s.indexOf(1)).toBe(3);

@@ -357,6 +357,22 @@ const hi: Partial<Record<Skill, Reference>> = {
   },
 };
 
+/**
+ * The conventions the exams use, told to the writer and the blind solver alike: a model that has one wrong agrees
+ * with itself, so they are written down here and the computable ones are tested in ai-puzzles.test.ts.
+ */
+export const CONVENTIONS = [
+  "Facing the centre of a circle, a person's right is anticlockwise and left is clockwise; facing outwards it is the reverse.",
+  "In a row facing north, a person's left is towards the left end; facing south it is the reverse.",
+  "A parent's brother is an uncle, a parent's sister an aunt, their child a cousin; a son's wife is a daughter-in-law. Never guess a person's gender from a name: the question must state it.",
+  "By what percent A is more than B is reckoned on B. Profit and loss percent are on the cost price, discount on the marked price; successive changes multiply.",
+  "Letter positions are A = 1 to Z = 26, and the opposite letter of position n is position 27 − n.",
+  "Clockwise the directions run north, east, south, west; a right turn is clockwise.",
+  "An ordinary year has 1 odd day and a leap year 2; a year is a leap year if divisible by 4, a century year only if divisible by 400.",
+  "The hour hand turns 0.5 degrees a minute and the minute hand 6 degrees; the angle between them is taken as 180 degrees or less.",
+  "Simple interest is principal × rate × years ÷ 100. To change km/h into m/s multiply by 5/18.",
+];
+
 export function reference(skill: Skill, hindi: boolean): Reference | undefined {
   return hindi ? hi[skill] : en[skill];
 }

@@ -282,7 +282,7 @@ export function checkingReport(book: Book): Section[] {
   }
   const lessons = parts.filter((p) => p.topic !== undefined);
   const ours = lessons.filter((p) => p.skills?.length).length;
-  const notes = parts.flatMap((p) => (p.notes ?? []).map((s) => plan.chapters[p.chapter].title + " – " + s));
+  const notes = parts.flatMap((p) => (p.notes ?? []).map((s) => plan.chapters[p.chapter].title + " – " + s.replace(/[\u2500-\u25ff|]|\s+/g, " ").replace(/ {2,}/g, " ")));
   const level = (l: number) => all.filter((q) => q.level === l).length;
   const blocks: Block[] = [
     { t: "head", text: "What was checked" },
