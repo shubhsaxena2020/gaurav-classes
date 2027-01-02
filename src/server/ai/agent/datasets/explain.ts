@@ -34,7 +34,8 @@ export async function explain(ctx:ToolCtx, topic:typeof whyTopics[number], optio
   };
   const sum=(key:"current"|"before"|"lessons"|"other_lessons")=>rounded([...parts.values()].reduce((n,r)=>n+r[key],0));
   let title:string,limits:string,basis:string,summary:string,lead:(r:Part)=>string;
-  let labels:string[],keys=["before","current","change"];
+  let labels:string[];
+  const keys=["before","current","change"];
   if(cash){
     const [old,now]=matchedMonths(today);
     const entries=await movements(ctx,undefined,{from:old.from,to:now.to,batchIds});

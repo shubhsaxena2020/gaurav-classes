@@ -522,7 +522,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         break;
       }
       calls = calls.slice(0, cfg.loop.maxToolCallsPerStep);
-      messages.push({ role: "assistant", content: out.content, tool_calls: calls, reasoning_details: out.reasoning_details });
+      messages.push({ role: "assistant", content: out.content, tool_calls: calls, reasoning_details: out.reasoning_details, reasoning_model: out.reasoning_model });
       if (shown) { shown = ""; emit({ type: "text", text: "" }); }
       const results: string[] = [];
       const run = async (call: ToolCall, index: number) => {

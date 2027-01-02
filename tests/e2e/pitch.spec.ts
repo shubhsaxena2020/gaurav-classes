@@ -161,7 +161,7 @@ if (process.env.PITCH === "1" && process.env.DEMO_DATASET === "exam" && process.
         await capture(page, "admission");
         await pilot(page, "super_admin");
         await button(page, "Refresh sample day").click();
-        await expect(page.getByText("Sample classes refreshed")).toBeVisible();
+        await expect(page.getByText("Sample centre brought up to today")).toBeVisible();
         await capture(page, "pilot");
         const opened = page.waitForEvent("popup");
         await link(page, "Live dashboard").click();

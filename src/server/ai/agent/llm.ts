@@ -8,10 +8,10 @@ import { AiProviderError, directGo, goSession, allowedModels, modelAllowed, spar
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; reasoning_details?: unknown[]; tool_calls?: ToolCall[] }
+  | { role: "assistant"; content: string | null; reasoning_details?: unknown[]; reasoning_model?: string; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 export type ToolDef = { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } };
-export type ChatResult = { content: string | null; toolCalls: ToolCall[]; reasoning_details?: unknown[] };
+export type ChatResult = { content: string | null; toolCalls: ToolCall[]; reasoning_details?: unknown[]; reasoning_model?: string };
 
 export interface ChatLlm {
   name: string;
@@ -214,10 +214,11 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
           const headers = { ...modelHeaders(connection.baseUrl, connection.extraHeaders, opts.feature ?? "assistant", session), "Content-Type": "application/json", Authorization: "Bearer " + connection.apiKey };
           body.model = connection.model;
-          // Provider reasoning is opaque and valid only for the originating model's tool continuation.
-          body.messages = connection.model === "iceman-contributor-free" ? messages : messages.map(m => {
+          // Provider reasoning is opaque and valid only for the model that wrote it: another model's reasoning makes the whole request fail with HTTP 400.
+          body.messages = messages.map(m => {
             if (m.role !== "assistant" || !m.reasoning_details) return m;
-            return { role: m.role, content: m.content, tool_calls: m.tool_calls };
+            const own = m.reasoning_model === connection.model && connection.model === "iceman-contributor-free";
+            return { role: m.role, content: m.content, tool_calls: m.tool_calls, ...(own ? { reasoning_details: m.reasoning_details } : {}) };
           });
           const post = async () => {
             opts.onAttempt?.("start", secondary);
@@ -228,11 +229,12 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           };
           attempts++;
           watch(6000);
-          let partial = false;
+          let partial = false, why = "";
           try {
             let res = await post();
             if (res.status === 400 || res.status === 422) {
               const reason = (await res.text()).slice(0, 4096);
+              why = ": " + reason.slice(0, 100);
               if (directGo(connection.baseUrl) && trainingRefused(reason)) {
                 unavailable = true;
                 continue;
@@ -251,7 +253,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
                 unavailable = true;
                 continue;
               }
-              throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status);
+              throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status + why);
             }
             const result = await completion(res, text => {
               if (signal.aborted) return;
@@ -259,7 +261,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               opts.onText?.(text);
             }, () => { clearTimeout(firstPiece); watch(); });
             if (!signal.aborted) opts.onAttempt?.("complete", secondary);
-            return result;
+            return result.reasoning_details ? { ...result, reasoning_model: connection.model } : result;
           } catch (e) {
             if (signal.aborted) throw signal.reason instanceof AiProviderError ? signal.reason : new AiProviderError("timeout");
             if (partial) { visible = false; opts.onText?.(""); }
