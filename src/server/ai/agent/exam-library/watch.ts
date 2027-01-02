@@ -3,6 +3,7 @@
 import { constants } from "node:crypto";
 import { request } from "node:https";
 import { rootCertificates } from "node:tls";
+import { gunzipSync } from "node:zlib";
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { todayIST } from "@/lib/money";
@@ -55,21 +56,29 @@ export const upssscLeads = (reply: string): Lead[] => ((JSON.parse(reply) as { d
 const ask = (url: string, signal: AbortSignal, method: "GET" | "POST", ca?: string[]) => new Promise<string>((resolve, reject) => {
   const call = request(url, { method, signal, ca, secureOptions: constants.SSL_OP_LEGACY_SERVER_CONNECT,
     headers: { "User-Agent": "GauravClassesResearch/1", ...(method === "POST" ? { "Content-Type": "application/json; charset=utf-8", "Content-Length": 2 } : {}) } }, response => {
-    let body = "";
-    response.setEncoding("utf8").on("data", chunk => { body += chunk; if (body.length > 2_000_000) call.destroy(Error("List too long")); })
-      .on("end", () => response.statusCode === 200 ? resolve(body) : reject(Error("Official list unavailable")));
+    const chunks: Buffer[] = [];
+    let size = 0;
+    response.on("error", reject).on("data", (chunk: Buffer) => { chunks.push(chunk); if ((size += chunk.length) > 2_000_000) call.destroy(Error("List too long")); })
+      .on("end", () => {
+        if (response.statusCode !== 200) return reject(Error("Official list unavailable"));
+        try {
+          // SBI compresses its page although nothing asked for it.
+          const raw = Buffer.concat(chunks);
+          resolve((response.headers["content-encoding"] === "gzip" ? gunzipSync(raw, { maxOutputLength: 5_000_000 }) : raw).toString("utf8"));
+        } catch (error) { reject(error); }
+      });
   });
   call.on("error", reject).end(method === "POST" ? "{}" : undefined);
 });
 const post = (url: string, signal: AbortSignal, ca?: string[]) => ask(url, signal, "POST", ca);
 
-const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 const links = (html: string) => [...html.matchAll(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(m => ({ href: m[1]!, text: plain(m[2]!) }));
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** IBPS prints "01 Jul 26" before each title on its updates page. */
 export const ibpsLeads = (page: string): Lead[] => links(page).flatMap(({ href, text }) => {
-  const m = text.replace(/&nbsp;/g, " ").replace(/\s+/g, " ").match(/^(\d\d) ([A-Z][a-z]{2}) (\d\d) (.+)$/), month = m ? months.indexOf(m[2]!) + 1 : 0;
+  const m = text.match(/^(\d\d) ([A-Z][a-z]{2}) (\d\d) (.+)$/), month = m ? months.indexOf(m[2]!) + 1 : 0;
   return m && month ? [{ title: m[4]!, url: new URL(href, "https://www.ibps.in/").href, date: "20" + m[3] + "-" + String(month).padStart(2, "0") + "-" + m[1] }] : [];
 });
 
