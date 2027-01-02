@@ -26,7 +26,7 @@ const ref = z.string().trim().regex(/^R\d+$/i);
 const kinds = z.enum(["bar", "line", "donut", "stacked"]);
 const section = z.strictObject({ subject: short, chapter: unused(short), difficulty: choice(["easy", "medium", "hard"]), count: z.number().int().min(1).max(100),
   marks: unused(z.number().positive().max(100)), negative: z.number().min(0).max(100).optional() });
-const stat = z.strictObject({ label: short, ref, measure: short.describe("count, sum:column, avg:column, min:column or max:column") });
+const stat = z.strictObject({ label: short, ref, measure: short.describe("count (lines of a list), count:column (different values), sum:column, avg:column, min:column or max:column. For a summary or grouped result name its column, e.g. sum:count_distinct_student") });
 export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
 export const fileSpec = z.strictObject({
@@ -155,7 +155,23 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
     const matches = [...groups].filter(value => caption.includes(normalize(value)));
     if (matches.length) rows = rows.filter(row => matches.includes(String(row[c.key])));
   }
-  if (measure === "count") return { label, value: rows.length, unit: "number" };
+  if (measure === "count") {
+    // In a summary the lines are totals or groups, not the records: their number would be printed as if it counted people.
+    const { measures, group_by: groups } = r.source.args;
+    if (Array.isArray(measures) && measures.length) {
+      const grouped = Array.isArray(groups) && groups.length > 0;
+      const counts = r.columns.filter(c => numeric(c.type) && /^count(?:_|$)/.test(c.key));
+      if (!grouped && counts.length === 1 && r.rows.length === 1) return { label, value: r.rows[0][counts[0].key], unit: counts[0].type };
+      if (!grouped || counts.length) throw new UserError("This result is a summary, so count would count its lines. For " + label + " use " +
+        [...grouped ? r.columns.filter(c => !numeric(c.type) && !internalId(c)).map(c => "count:" + c.key) : [], ...counts.map(c => "sum:" + c.key)].join(" or ") +
+        (counts.length ? "." : "a result that counts the records."));
+    }
+    return { label, value: rows.length, unit: "number" };
+  }
+  if (measure.startsWith("count:")) {
+    const c = column(r, measure.slice(6).trim());
+    return { label, value: new Set(rows.map(row => row[c.key]).filter(v => v != null && v !== "")).size, unit: "number" };
+  }
   const match = /^(sum|avg|min|max)(?::|\s+|\()(.+?)\)?$/.exec(measure);
   const c = column(r, match?.[2] ?? measure);
   if (!numeric(c.type)) throw new UserError("Choose a numeric column for " + label + ".");
