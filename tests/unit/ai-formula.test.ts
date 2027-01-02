@@ -14,3 +14,7 @@ it("refuses a formula that would not give a right result", () => {
   expect(() => evaluate([[1, "=A2/0"]])).toThrow("zero");
   expect(() => evaluate([[1, "=VLOOKUP(A2)"]])).toThrow("SUM");
 });
+
+it("counts days between two dates", () => {
+  expect(evaluate([["2027-01-15", "2027-01-20", "=B2-A2+1"]])[0][2]).toBe(6);
+});

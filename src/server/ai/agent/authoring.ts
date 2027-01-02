@@ -90,7 +90,7 @@ registerTool(defineTool({
     };
     try {
       ctx.signal?.throwIfAborted();
-      const result = await generateTest({ ...ctx, material, phase, onQuestion(n, body) {
+      const result = await generateTest({ ...ctx, material, phase, budgetMs: ctx.deadline && Math.max(60_000, ctx.deadline - Date.now() - 45_000), onQuestion(n, body) {
         ctx.emit?.({ type: "step", step: { id: crypto.randomUUID(), agent: "Paper setter",
           label: "Question " + n + " of " + count, detail: body, status: "done" } });
       } }, settings);

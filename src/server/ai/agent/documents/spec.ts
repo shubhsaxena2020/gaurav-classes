@@ -252,7 +252,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         const source = b.rows.map(row => b.columns.map((_, i) => row[i] ?? ""));
         const values = evaluate(source);
         add({ type: "table", title: b.caption ?? spec.title, basis: "", columns: b.columns.map((label, i) => ({ label, key: "own_" + i,
-          type: values.some(row => typeof row[i] === "number") ? "number" as const : "text" as const })),
+          type: values.some(row => typeof row[i] === "number") ? "number" as const : values.every(row => !row[i] || isRealDate(String(row[i]))) && values.some(row => row[i]) ? "date" as const : "text" as const })),
           rows: values.map(row => row.map(v => v === "" ? "-" : v)),
           formulas: source.map(row => row.map(v => typeof v === "string" && v.startsWith("=") ? v : undefined)) });
         break;

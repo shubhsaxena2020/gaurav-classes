@@ -26,6 +26,8 @@ export function evaluate(cells: Cells): Cells {
     if (typeof value === "number") return value;
     if (!value.startsWith("=")) {
       if (!value.trim()) return 0;
+      // A date counts as the spreadsheet's day number, so two dates can be subtracted.
+      if (/^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value))) return Date.parse(value) / 864e5 + 25569;
       throw new UserError("A formula uses " + ref + " as a number, but it holds “" + value + "”.");
     }
     const key = address(r, c);

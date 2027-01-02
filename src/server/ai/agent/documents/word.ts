@@ -83,7 +83,7 @@ export async function word(doc: DocumentSpec): Promise<Output> {
         });
       })],
     }));
-    return { bytes: await Packer.toBuffer(new Document({ creator: centre, title: doc.title, sections })) };
+    return { bytes: await Packer.toBuffer(new Document({ creator: centre, title: doc.title, styles: { default: { document: { run: { font: "Calibri" } } } }, sections })) };
   }
   let children: (Paragraph | Table)[] = [];
   const sections: { title?: string; children: typeof children }[] = [];
