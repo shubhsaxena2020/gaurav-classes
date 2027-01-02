@@ -714,8 +714,6 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const delivered = result ?? data;
         if (delivered.complete && ["make_file", "person_report"].includes(calls[0].function.name) && cards.some(c => c.type === "file"))
           final = summary || (delivered.separateKey ? "The paper and separate answer key are ready." : "Your files are ready.");
-        if (delivered.complete && calls[0].function.name === "query_data" && cards.some(c => c.type === "report"))
-          final = delivered.row_count + (delivered.row_count === 1 ? " matching record." : " matching records.");
       }
       if (toolCtx.question) { final = toolCtx.question; break; }
       if (calls.length === 1 && cards.length === 1 && (cards[0].type === "paper" || calls[0].function.name === "person_report") && results[0]) {
