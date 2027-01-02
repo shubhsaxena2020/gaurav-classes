@@ -98,8 +98,9 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
       // Figures the general check found no source for.
       for (const figure of unknown) {
         const at = sentence.indexOf(figure);
-        if (at < 0 || named.test(sentence.slice(0, at))) continue;
+        if (at < 0) continue;
         const [value] = figuresIn(figure);
+        if (value <= 12 && named.test(sentence.slice(0, at))) continue;
         if (!centre) {
           if (estimate.test(about) && !ownRecords.test(about)) continue;
           if (measure.test(sentence.slice(at + figure.length))) continue;
@@ -111,7 +112,7 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
       const small = [...sentence.matchAll(ratio), ...centre ? [...sentence.matchAll(smallClaim), ...sentence.matchAll(since)] : []];
       for (const m of small) {
         const value = Number(m[1] ?? m[2]);
-        if (value >= 100 && !m[0].match(since) || known.has(value) || unknown.includes(String(value)) || named.test(sentence.slice(0, m.index))) continue;
+        if (value >= 100 && !m[0].match(since) || known.has(value) || unknown.includes(String(value)) || value <= 12 && named.test(sentence.slice(0, m.index))) continue;
         const page = !centre && pages.find(p => p.figures.has(value) && whose(p));
         if (page) { cited.add(page.url); continue; }
         refuse(m.index + m[0].indexOf(String(value)), String(value));

@@ -139,6 +139,7 @@ const cases: Case[] = [
   { name: "n class Hindi", ok: true, blocks: [p("हमारे कक्षा 9 के छात्र समय पर आएँ।")] },
   { name: "n grade poster", ok: true, blocks: [p("Extra help for our Grade 12 students.")] },
   { name: "n typed hours", ok: true, said: "Notice: our class is from 7 to 8 from Monday", blocks: [p("Our class runs from 7:00 AM to 8:00 AM from Monday.")] },
+  { name: "n count after class", ok: false, blocks: [p("In our class 45 students already have bank jobs.")] },
 ];
 
 let db: DB, student: string;
