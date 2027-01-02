@@ -25,12 +25,13 @@ export async function attendance({ db, scope }: ToolCtx, range: Range, child?: S
   if (!ids.length) return [];
   // The same roster as rebuildMonthly, including purchases saved with the sheet. Multiple lessons can fall on the same day.
   const rows = execRows<{ student: string; student_id: string; batch: string; batch_id: string; date: string; classes: number;
-    present: number; late: number; absent: number; leave: number; medical: number }>(await db.execute(sql`
+    present: number; late: number; absent: number; leave: number; medical: number; marked_absent_by_me?: boolean }>(await db.execute(sql`
     select ${batchOnly ? sql`null` : sql`st.name`} as student, ${batchOnly ? sql`null` : sql`st.id`} as student_id,
       b.name as batch, b.id as batch_id, ${range.summary ? sql`null::text` : sql`sh.sheet_date::text`} as date, count(*)::int as classes,
       count(*) filter(where x.code is null)::int as present, count(*) filter(where x.code='late')::int as late,
       count(*) filter(where x.code='absent')::int as absent, count(*) filter(where x.code='leave')::int as "leave",
       count(*) filter(where x.code='medical')::int as medical
+    ${studentId && scope.role === "teacher" ? sql`, bool_or(x.code='absent' and sh.marked_by=${scope.userId}) as marked_absent_by_me` : sql``}
     from attendance_sheets sh join batches b on b.id=sh.batch_id and b.branch_id=sh.branch_id
     join students st on st.branch_id=sh.branch_id and st.active and st.deleted_at is null
     left join enrolments en on en.batch_id=sh.batch_id and en.student_id=st.id and en.status='active' and en.joined_on<=sh.sheet_date
