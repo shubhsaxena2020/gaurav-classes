@@ -14,6 +14,7 @@ import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
 import { viewerContext } from "@/server/access";
 import { award } from "./documents/records";
+import { askFor, checkAnswers } from "./self-check";
 
 export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId?: string }, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
   if (args.blocks.length === 1 && args.blocks[0].type === "centre_report") {
@@ -130,6 +131,13 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
   if (args.example && records.some(r => !["query_data", "person_report"].includes(r.source.tool)))
     throw new UserError("Use the example for headings and read the centre records for the rows.");
   const missing = args.example ? await (await import("./documents/example")).applyExample(ctx, args, output) : [];
+  // Answers the model wrote itself are solved again before they reach a file.
+  const written = args.blocks.some(b => b.type === "paragraph" || b.type === "list") ? await checkAnswers(output.blocks, askFor(ctx)) : null;
+  if (written?.fixes.length) {
+    const fixed = new Map(written.fixes);
+    args = { ...args, blocks: args.blocks.map(b => b.type === "paragraph" ? { ...b, text: fixed.get(b.text) ?? b.text }
+      : b.type === "list" ? { ...b, items: b.items.map(item => fixed.get(item) ?? item) } : b) };
+  }
   const card = await createFile(ctx, output, args.format, { spec: args, parentId: ctx.parentId, userNumbers, edition: state.edition, sources: records.map(({ ref, source }) => ({ ref, source })) });
   if (missing.length) {
     const note = "Left blank because no data was available for " + missing.join(", ") + ".";
@@ -137,7 +145,7 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
   }
   if (args.blocks.some(b => ["paragraph", "list", "heading", "fields", "signatures", "blank_table"].includes(b.type)))
     card.title += " · Please check the wording";
-  return preview(card);
+  return written ? { ...preview(card), note: written.note } : preview(card);
 }
 
 registerTool(defineTool({
