@@ -5,8 +5,9 @@ import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
 import "@/server/ai/agent/exam-tool";
 import { toolByName } from "@/server/ai/agent/tools";
-import { examFacts, library } from "@/server/ai/agent/exam-library";
-import { newerNotices, sources, upesscLeads, upssscLeads, watchExams } from "@/server/ai/agent/exam-library/watch";
+import { deadline, examFacts, library } from "@/server/ai/agent/exam-library";
+import { todayIST } from "@/lib/money";
+import { ibpsLeads, lastLook, newerNotices, sbiLeads, sources, upesscLeads, upssscLeads, watchExams } from "@/server/ai/agent/exam-library/watch";
 import { storedFacts } from "@/server/ai/agent/deep-research";
 import { research, type Deps } from "@/server/ai/agent/research/engine";
 
@@ -33,6 +34,7 @@ it("holds no value without an official address, a page and the words that carry 
     expect(source.read).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(v.page).toBeGreaterThan(0);
     expect(v.quote).toContain(v.value);
+    expect(v.quote.replace(v.value, "").replace(/[^\p{L}\p{N}]/gu, "").length).toBeGreaterThan(2);
   }
 });
 
@@ -66,7 +68,7 @@ it("notes a newer official notice without changing any stored figure", async () 
   const old = { url: "https://www.uppbpb.gov.in/FilesUploaded/Notice/old.pdf", title: "आरक्षी नागरिक पुलिस", date: "2020-01-01" };
   const other = { url: "https://www.uppbpb.gov.in/FilesUploaded/Notice/x.pdf", title: "Computer operator", date: "2027-02-01" };
   const none = async () => [];
-  const from = { ...sources, ssc: none, si: none, upsssc: none, upessc: none, constable: async () => [newer, old, other] };
+  const from = { ...sources, ssc: none, si: none, upsssc: none, upessc: none, ibps: none, sbi: none, constable: async () => [newer, old, other] };
   expect(await watchExams(db, from)).toBe(1);
   await watchExams(db, from);
   const exam = library.exams.find(e => e.id === "up-police-constable")!;
@@ -109,4 +111,38 @@ it("searches only for the part the library does not hold", async () => {
   expect(searched.length).toBeGreaterThan(0);
   expect(searched.every(q => /admit card/i.test(q))).toBe(true);
   expect(report.stored!.facts).toBeGreaterThan(0);
+});
+
+it("says a last date that has passed or is within seven days, from the date in India", () => {
+  const last = { field: "application_dates" as const, label: "Last date of online application", value: "10-01-2027" };
+  expect(deadline(last, "2027-01-02")).toBeUndefined();
+  expect(deadline(last, "2027-01-03")).toBe("Closes in 7 days");
+  expect(deadline(last, "2027-01-10")).toBe("Closes today");
+  expect(deadline(last, "2027-01-11")).toBe("This date has passed");
+  expect(deadline({ ...last, label: "Online applications", value: "09.06.2025 to 04.01.2027" }, "2027-01-03")).toBe("Closes in 1 day");
+  expect(deadline({ ...last, label: "Online application opens", value: "11-12-2026" }, "2027-01-02")).toBeUndefined();
+  expect(deadline({ ...last, field: "exam_dates" }, "2027-02-01")).toBeUndefined();
+});
+
+it("shows the teacher when the daily look failed and when the list was last read", async () => {
+  const { db, ctx } = await context();
+  const none = async () => [];
+  const row = async () => [{ url: "https://www.uppbpb.gov.in/x.pdf", title: "x", date: "2020-01-01" }];
+  const from = { ...sources, ssc: none, si: none, upsssc: none, upessc: none, ibps: none, sbi: none, constable: row };
+  await watchExams(db, from);
+  expect(await lastLook(db, "up-police-constable")).toEqual({ looked: todayIST() });
+  await watchExams(db, { ...from, constable: async () => { throw Error("certificate refused"); } });
+  expect(await lastLook(db, "up-police-constable")).toEqual({ looked: todayIST(), failed: todayIST() });
+  const reply = await ask(ctx, { exam: "up-police-constable", fields: ["physical"] }) as unknown as Record<string, string>;
+  expect(reply.officialListCheckFailing).toContain("failed");
+  expect(reply.instruction).toContain("the daily look at the official list failed");
+  await watchExams(db, from);
+  expect(await lastLook(db, "up-police-constable")).toEqual({ looked: todayIST() });
+});
+
+it("dates the IBPS list from its titles and the SBI list from its upload moment", () => {
+  expect(ibpsLeads('<a href="https://www.ibps.in/wp-content/uploads/n.pdf">01 Jul 26 &nbsp; Notification for CRP- PO/MTs-XVI</a><a href="/x">Home</a>'))
+    .toEqual([{ title: "Notification for CRP- PO/MTs-XVI", url: "https://www.ibps.in/wp-content/uploads/n.pdf", date: "2026-07-01" }]);
+  expect(sbiLeads('<div data-type-role="JUNIOR ASSOCIATES" x><a href="/documents/1/a.pdf/u?t=1798457696701">RESULT</a><a href="https://ibpsreg.ibps.in/x">Apply</a></div>'))
+    .toEqual([{ title: "JUNIOR ASSOCIATES: RESULT", url: "https://sbi.bank.in/documents/1/a.pdf/u?t=1798457696701", date: "2026-12-28" }]);
 });

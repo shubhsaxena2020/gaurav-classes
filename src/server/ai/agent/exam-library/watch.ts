@@ -2,10 +2,13 @@
 // Stored values are never changed here: a person reads the new document and rebuilds the library.
 import { constants } from "node:crypto";
 import { request } from "node:https";
+import { rootCertificates } from "node:tls";
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
+import { todayIST } from "@/lib/money";
 import { authorities, type Lead } from "../research/sources";
 import { library, readOn, type Exam } from "./index";
+import { upssscIntermediate } from "./upsssc-ca";
 
 export type Newer = { url: string; title: string; date: string };
 /** How each exam is named in its board's own headlines. Only official list text is matched, never anything a person typed. */
@@ -24,6 +27,10 @@ export const watched: Record<string, { source: keyof typeof sources; headline: R
   "super-tet": { source: "upessc", headline: /05\/2026/ },
   "up-tgt": { source: "upessc", headline: /\bTGT\b/ },
   "up-pgt": { source: "upessc", headline: /\bPGT\b/ },
+  "ibps-po": { source: "ibps", headline: /PO\/\s?MTs/i },
+  "ibps-clerk": { source: "ibps", headline: /\bCSA\b|customer service associate/i },
+  "sbi-po": { source: "sbi", headline: /probationary officer/i },
+  "sbi-clerk": { source: "sbi", headline: /junior associate/i },
 };
 
 async function uppbpb(category: number, signal: AbortSignal): Promise<Lead[]> {
@@ -44,15 +51,35 @@ export const upssscLeads = (reply: string): Lead[] => ((JSON.parse(reply) as { d
   url: new URL(n.href_URL || "AllNotifications.aspx", "https://upsssc.gov.in/").href,
   date: (n.entry_Date ?? "").replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3") }));
 
-// These servers only speak the older TLS renegotiation, which fetch refuses; the certificate is still checked.
-const post = (url: string, signal: AbortSignal) => new Promise<string>((resolve, reject) => {
-  const call = request(url, { method: "POST", signal, secureOptions: constants.SSL_OP_LEGACY_SERVER_CONNECT,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Content-Length": 2, "User-Agent": "GauravClassesResearch/1" } }, response => {
+// Several of these servers only speak the older TLS renegotiation, which fetch refuses; the certificate is still checked.
+const ask = (url: string, signal: AbortSignal, method: "GET" | "POST", ca?: string[]) => new Promise<string>((resolve, reject) => {
+  const call = request(url, { method, signal, ca, secureOptions: constants.SSL_OP_LEGACY_SERVER_CONNECT,
+    headers: { "User-Agent": "GauravClassesResearch/1", ...(method === "POST" ? { "Content-Type": "application/json; charset=utf-8", "Content-Length": 2 } : {}) } }, response => {
     let body = "";
     response.setEncoding("utf8").on("data", chunk => { body += chunk; if (body.length > 2_000_000) call.destroy(Error("List too long")); })
       .on("end", () => response.statusCode === 200 ? resolve(body) : reject(Error("Official list unavailable")));
   });
-  call.on("error", reject).end("{}");
+  call.on("error", reject).end(method === "POST" ? "{}" : undefined);
+});
+const post = (url: string, signal: AbortSignal, ca?: string[]) => ask(url, signal, "POST", ca);
+
+const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const links = (html: string) => [...html.matchAll(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(m => ({ href: m[1]!, text: plain(m[2]!) }));
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** IBPS prints "01 Jul 26" before each title on its updates page. */
+export const ibpsLeads = (page: string): Lead[] => links(page).flatMap(({ href, text }) => {
+  const m = text.replace(/&nbsp;/g, " ").replace(/\s+/g, " ").match(/^(\d\d) ([A-Z][a-z]{2}) (\d\d) (.+)$/), month = m ? months.indexOf(m[2]!) + 1 : 0;
+  return m && month ? [{ title: m[4]!, url: new URL(href, "https://www.ibps.in/").href, date: "20" + m[3] + "-" + String(month).padStart(2, "0") + "-" + m[1] }] : [];
+});
+
+/** SBI prints no date beside a file; its address carries the moment of upload. The post's name heads each block. */
+export const sbiLeads = (page: string): Lead[] => page.split(/data-type-role="/).slice(1).flatMap(block => {
+  const role = block.slice(0, block.indexOf('"'));
+  return links(block).flatMap(({ href, text }) => {
+    const at = Number(href.match(/[?&]t=(\d{13})\b/)?.[1]);
+    return at && href.startsWith("/documents/") ? [{ title: role + ": " + text, url: new URL(href, "https://sbi.bank.in/").href, date: todayIST(new Date(at)) }] : [];
+  });
 });
 
 type Ad = { title?: string; date?: string; notice_title_english?: string; notice_details?: string; notice_date?: string };
@@ -67,7 +94,9 @@ export const sources = {
   ssc: (signal: AbortSignal) => authorities.find(a => a.id === "ssc")!.list!(signal),
   constable: (signal: AbortSignal) => uppbpb(11, signal),
   si: (signal: AbortSignal) => uppbpb(10, signal),
-  upsssc: async (signal: AbortSignal) => upssscLeads(await post("https://upsssc.gov.in/Default.aspx/GetNotice", signal)),
+  upsssc: async (signal: AbortSignal) => upssscLeads(await post("https://upsssc.gov.in/Default.aspx/GetNotice", signal, [...rootCertificates, upssscIntermediate])),
+  ibps: async (signal: AbortSignal) => ibpsLeads(await ask("https://www.ibps.in/index.php/crp-updates/", signal, "GET")),
+  sbi: async (signal: AbortSignal) => sbiLeads(await ask("https://sbi.bank.in/web/careers/current-openings", signal, "GET")),
   upessc: async (signal: AbortSignal) => upesscLeads(...await Promise.all(["Get_Advertisments", "Get_press_relise"]
     .map(name => post("https://www.upessc.up.gov.in/Home/" + name, signal)))),
 };
@@ -82,15 +111,25 @@ export function newerThan(exam: Exam, leads: Lead[]): Newer[] {
 
 // The notes live in the public notice table under their own names, so no new table is needed.
 const board = (exam: string) => "newer:" + exam;
+// The day each exam's official list was last read, and the day a read failed.
+const mark = (kind: "looked" | "failed", exam: string) => kind + ":" + exam;
+const note = (db: DB, kind: "looked" | "failed", exam: string) => db.execute(sql`INSERT INTO ai_public_notices(url,board,title,body,checked)
+  VALUES(${mark(kind, exam)},${mark(kind, exam)},${kind},${todayIST()},${Date.now()})
+  ON CONFLICT(url) DO UPDATE SET body=excluded.body, checked=excluded.checked`);
 
 export async function watchExams(db: DB, from = sources, signal: AbortSignal = AbortSignal.timeout(40_000)) {
-  const lists = new Map<string, Promise<Lead[]>>();
+  const lists = new Map<string, Promise<Lead[] | null>>();
   let marked = 0;
   for (const exam of library.exams) {
     const rule = watched[exam.id];
     if (!rule) continue;
-    if (!lists.has(rule.source)) lists.set(rule.source, from[rule.source](signal).catch(() => []));
-    for (const n of newerThan(exam, await lists.get(rule.source)!)) {
+    // An official list is never empty, so an empty reading is a failed one too.
+    if (!lists.has(rule.source)) lists.set(rule.source, from[rule.source](signal).then(l => l.length ? l : null, () => null));
+    const leads = await lists.get(rule.source)!;
+    if (!leads) { await note(db, "failed", exam.id); continue; }
+    await note(db, "looked", exam.id);
+    await db.execute(sql`DELETE FROM ai_public_notices WHERE url=${mark("failed", exam.id)}`);
+    for (const n of newerThan(exam, leads)) {
       await db.execute(sql`INSERT INTO ai_public_notices(url,board,title,body,checked)
         VALUES(${n.url},${board(exam.id)},${n.title.slice(0, 300)},${n.date},${Date.now()}) ON CONFLICT(url) DO NOTHING`);
       marked++;
@@ -99,9 +138,16 @@ export async function watchExams(db: DB, from = sources, signal: AbortSignal = A
   return marked;
 }
 
+const rowsOf = (result: unknown) => (("rows" in (result as object) ? (result as { rows: unknown }).rows : result) as { url: string; title: string; body: string }[]);
+
 /** Notices noted since the library was read. */
 export async function newerNotices(db: DB, exam: Exam): Promise<Newer[]> {
   const result = await db.execute(sql`SELECT url,title,body FROM ai_public_notices WHERE board=${board(exam.id)} ORDER BY body DESC LIMIT 5`);
-  const rows = ("rows" in result ? result.rows : result) as unknown as { url: string; title: string; body: string }[];
-  return rows.filter(r => r.body > readOn(exam)).map(r => ({ url: r.url, title: r.title, date: r.body }));
+  return rowsOf(result).filter(r => r.body > readOn(exam)).map(r => ({ url: r.url, title: r.title, date: r.body }));
+}
+
+/** When the official list was last read, and since when reading it has failed. Empty when never tried. */
+export async function lastLook(db: DB, exam: string): Promise<{ looked?: string; failed?: string }> {
+  const result = await db.execute(sql`SELECT url,title,body FROM ai_public_notices WHERE url IN (${mark("looked", exam)},${mark("failed", exam)})`);
+  return Object.fromEntries(rowsOf(result).map(r => [r.title, r.body]));
 }

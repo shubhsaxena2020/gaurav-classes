@@ -32,6 +32,18 @@ export function examFacts(id: string, want: { fields?: readonly string[]; year?:
     .sort((a, b) => b.year.localeCompare(a.year) || examFields.indexOf(a.field) - examFields.indexOf(b.field) || Number(!!a.replacedBy) - Number(!!b.replacedBy));
 }
 
+/** Says a last date that has passed or falls within seven days. `today` is YYYY-MM-DD in India. Reads the stored label and value only. */
+export function deadline(fact: Pick<ExamValue, "field" | "label" | "value">, today: string): string | undefined {
+  if (fact.field !== "application_dates" && fact.field !== "correction_dates") return;
+  const dates = [...fact.value.matchAll(/(\d{1,2})[-./](\d{1,2})[-./](\d{4})/g)].map(m => m[3] + "-" + m[2]!.padStart(2, "0") + "-" + m[1]!.padStart(2, "0"));
+  // One date under "opens" is a start, not a last date.
+  if (!dates.length || (dates.length === 1 && /\bopen/i.test(fact.label))) return;
+  const days = Math.round((Date.parse(dates.at(-1)!) - Date.parse(today)) / 86_400_000);
+  if (days < 0) return "This date has passed";
+  if (days === 0) return "Closes today";
+  if (days <= 7) return "Closes in " + days + (days === 1 ? " day" : " days");
+}
+
 /** What the library holds, short enough to hand to the research planner. */
 export const heldIndex = () => library.exams.filter(e => e.values.length).map(e => {
   const years = [...new Set(e.values.map(v => v.year))].sort().reverse();
