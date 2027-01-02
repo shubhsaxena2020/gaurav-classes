@@ -200,7 +200,7 @@ it("queues an authorised missed question for the next board exactly once and nev
   const old = await createRoom(db, teacher, input);
   await queueBoardReview(db, teacher, test, question.id);
   await queueBoardReview(db, teacher, test, question.id);
-  expect((await boardPlan(db, teacher, r.batch.id)).queued.id).toBe(question.id);
+  expect((await boardPlan(db, teacher, r.batch.id)).queued?.id).toBe(question.id);
   expect((await read(old))?.updates).toEqual([]);
   await end(old);
   const next = await createRoom(db, teacher, input);

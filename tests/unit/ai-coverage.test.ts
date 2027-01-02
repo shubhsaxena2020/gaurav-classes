@@ -57,6 +57,7 @@ screen("uploadNoteAction removeNoteAction","/learn/notes · choose a local file 
 screen("setAiSwitchAction","/ai · control access to the assistant");
 screen("draftRemindersAction","/fees/reminders · review the recipient list and channel");
 screen("generateMcqAction approveDraftAction rejectDraftAction","/tests/ai · legacy draft review queue");
+screen("loadSection","/dashboard, /portal · loads the lower part of the same page");
 screen("saveProgressAction","/learn · measured playback position");
 screen("draftLesson","/classes · live lesson controls");
 screen("askStudy decideCard","/study · guided lesson or personal decision on a card");

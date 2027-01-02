@@ -94,7 +94,8 @@ function filtered(data: Row[], columns: Column[], filters: Query["filters"], bas
     const valid = [...new Set(data.map(r => r[k]).filter(v => v != null))];
     // A live room can have no open doubts, no replay or nobody left to join.
     const emptyAllowed = (dataset.startsWith("live_") && (k === "room" || k === "status")) ||
-      (["test_results","results"].includes(dataset) && (k==="test" || k==="test_id"));
+      (["test_results","results"].includes(dataset) && (k==="test" || k==="test_id")) ||
+      (dataset==="topic_accuracy" && (k==="topic" || k==="subject"));
     if (!emptyAllowed && choice && c.type === "text" && valid.length && values.some(v => !valid.some(x => matches(x, v))))
       throw new UserError("No such " + k + "." + (["status","mode","role","subject","batch","branch"].includes(k)
         ? " Recorded values include " + valid.slice(0, 30).join(", ") + "." : ""));
@@ -288,7 +289,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     q = {...q,filters:q.filters.map(f=>f.column!=="batch" ? f : {...f,value:Array.isArray(f.value)?f.value.map(expand):expand(f.value)})};
   }
   const filters = [...(q.filters ?? [])];
-  if (["test_results", "topics", "attendance", "batch_attendance", "submissions", "payments", "fees", "instalments"].includes(ds.name) &&
+  if (["test_results", "topics", "topic_accuracy", "attendance", "batch_attendance", "submissions", "payments", "fees", "instalments"].includes(ds.name) &&
       ctx.scope.role !== "parent" && ctx.scope.role !== "student") {
     for (const f of [...filters]) {
       if (!["student", "student_id", "batch", "batch_id"].includes(f.column) || !["is", "in", "contains"].includes(f.op)) continue;

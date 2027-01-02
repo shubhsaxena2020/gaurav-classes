@@ -1,4 +1,4 @@
-import { AiProviderError, directGo, goSession, modelAllowed, modelHeaders, trainingRefused, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
+import { AiProviderError, directGo, goSession, allowedModels, modelAllowed, spareFromEnv, modelHeaders, trainingRefused, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
 
 /**
  * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible:
@@ -39,12 +39,13 @@ export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmCon
   const model = env.AI_AGENT_MODEL || env.AI_MODEL;
   const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
   if (!baseUrl || !apiKey || !model || !isSafeBaseUrl(baseUrl, env) || !extraHeaders) return null;
-  if (![model, env.AI_FALLBACK_MODEL ?? "", env.AI_BACKUP_MODEL ?? ""].every(m => modelAllowed(env, m))) return null;
-  const config: LlmConfig = { baseUrl, apiKey, model, extraHeaders };
-  if (env.AI_FALLBACK_MODEL) config.fallbackModel = env.AI_FALLBACK_MODEL;
+  const use = allowedModels(env, model, env.AI_FALLBACK_MODEL);
+  if (!use) return null;
+  const config: LlmConfig = { baseUrl, apiKey, model: use.model, extraHeaders };
+  if (use.fallback) config.fallbackModel = use.fallback;
   if (directGo(baseUrl)) return config;
   const spare = env.AI_BACKUP_BASE_URL;
-  if (spare && env.AI_BACKUP_API_KEY && env.AI_BACKUP_MODEL && isSafeBaseUrl(spare, env))
+  if (spare && env.AI_BACKUP_API_KEY && env.AI_BACKUP_MODEL && modelAllowed(env, env.AI_BACKUP_MODEL) && isSafeBaseUrl(spare, env))
     config.backup = { baseUrl: spare, apiKey: env.AI_BACKUP_API_KEY, model: env.AI_BACKUP_MODEL };
   return config;
 }
@@ -167,7 +168,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
         max_tokens: opts.maxTokens ?? 2000, reasoning_effort: process.env.AI_REASONING_EFFORT || "low",
       };
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
-      const fallback = cfg.fallbackModel ?? process.env.AI_FALLBACK_MODEL;
+      const fallback = cfg.fallbackModel ?? spareFromEnv();
       const session = goSession.getStore() ?? crypto.randomUUID();
       const connections: Connection[] = secondary ? [cfg] : [cfg, cfg];
       if (!secondary && cfg.backup) connections.push(cfg.backup);

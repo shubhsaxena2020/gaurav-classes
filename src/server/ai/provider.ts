@@ -88,10 +88,28 @@ export const GO_BASE = "https://opencode.ai/inference/go/openai/v1";
 export const directGo = (base: string) => base.replace(/\/+$/, "") === GO_BASE;
 export const goSession = new AsyncLocalStorage<string>();
 
+/**
+ * A model that trains on requests is used only where AI_SAMPLE_DATA=1 says every record is invented (a local demo or the hosted demo).
+ * The centre's own production project is refused whatever the setting says.
+ */
 export function modelAllowed(env: NodeJS.ProcessEnv, model: string) {
   return model !== "iceman-contributor-free" || (directGo(env.AI_BASE_URL ?? "") &&
-    env.AI_SAMPLE_DATA_ONLY === "1" && !env.DATABASE_URL && !env.POSTGRES_URL && !env.VERCEL);
+    env.AI_SAMPLE_DATA === "1" && env.VERCEL_PROJECT_PRODUCTION_URL !== "gaurav-classes.vercel.app");
 }
+
+/** Leaves out every model that may not see this data, so a refused main model gives way to the spare. Null when neither may be used. */
+export function allowedModels(env: NodeJS.ProcessEnv, model: string, spare?: string) {
+  for (const m of new Set([model, spare])) if (m && !modelAllowed(env, m))
+    console.warn(`[ai] Model ${m} refused: it trains on requests and this is not a sample-data setup (AI_SAMPLE_DATA=1 with the direct Go address). Using the spare model.`);
+  const usable = [model, spare].filter((m): m is string => !!m && modelAllowed(env, m));
+  return usable.length ? { model: usable[0], fallback: usable[1] !== usable[0] ? usable[1] : undefined } : null;
+}
+
+/** AI_FALLBACK_MODEL, unless it may not see this data. */
+export const spareFromEnv = () => {
+  const m = process.env.AI_FALLBACK_MODEL;
+  return m && modelAllowed(process.env, m) ? m : undefined;
+};
 
 export function modelHeaders(base: string, extra: Record<string, string> | undefined, feature: string, session = goSession.getStore() ?? randomUUID()) {
   const headers = expandHeaders(extra, feature);
@@ -106,7 +124,7 @@ export function modelHeaders(base: string, extra: Record<string, string> | undef
 export const trainingRefused = (reason: string) => reason.includes("trains on request data");
 
 /** One bounded retry. The same timeout, endpoint and credentials apply to both attempts. */
-export async function postCompletion(fetchImpl: typeof fetch, url: string, init: RequestInit, body: Record<string, unknown>, fallback = process.env.AI_FALLBACK_MODEL) {
+export async function postCompletion(fetchImpl: typeof fetch, url: string, init: RequestInit, body: Record<string, unknown>, fallback = spareFromEnv()) {
   const post = () => fetchImpl(url, { ...init, body: JSON.stringify(body), redirect: "manual", method: "POST" });
   const first = await post();
   if (([401, 402, 403, 404, 429].includes(first.status) || first.status >= 500) && fallback && fallback !== body.model) {
@@ -169,11 +187,12 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvide
   });
   if (env.AI_PROVIDER === "demo") return demoProvider;
   if (baseUrl && apiKey && model) {
-    if (![model, env.AI_FALLBACK_MODEL ?? ""].every(m => modelAllowed(env, m))) return broken("misconfigured", "Iceman requires the local sample-only demo");
+    const use = allowedModels(env, model, env.AI_FALLBACK_MODEL);
+    if (!use) return broken("misconfigured", "the model trains on requests and no spare model is set (see AI_SAMPLE_DATA)");
     if (!isSafeBaseUrl(baseUrl, env)) return broken("misconfigured", "AI_BASE_URL must be https (http is only allowed for localhost)");
     const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
     if (!extraHeaders) return broken("misconfigured", "AI_EXTRA_HEADERS must be a JSON object of simple header names and string values");
-    return openAiCompatible({ baseUrl, apiKey, model, extraHeaders });
+    return openAiCompatible({ baseUrl, apiKey, model: use.model, extraHeaders });
   }
   if (baseUrl || apiKey || model) return broken("misconfigured", "AI_BASE_URL, AI_API_KEY and AI_MODEL must all be set");
   return env.NODE_ENV === "production" ? broken("unconfigured", "AI is not configured on this server") : demoProvider;

@@ -18,7 +18,8 @@ import type { ToolCtx } from "../tools";
 import { movements } from "./records";
 import { dataset, pages } from "./base";
 import { requestFields, requests } from "./centre";
-import { attendance, classes, classTypes, results, scores, slot, submissions, topics, weekly } from "./learning";
+import { accuracy, weakTopics, attendance, classes, classTypes, results, scores, slot, submissions, topics, weekly } from "./learning";
+import { topicAccuracy } from "./scores";
 
 export async function viewer(ctx: ToolCtx) {
   const { db, scope, child, now } = ctx;
@@ -86,6 +87,7 @@ export const familyDatasets = [
     { batch: "text", date: "date", status: "text", classes: "number", present: "number", late: "number", absent: "number", leave: "number", medical: "number", percent: "percent" },
     async (ctx, range) => attendance(ctx, range, await viewer(ctx))),
   dataset("results", "Your released results by closing date, with duration in minutes, question count, right, wrong and blank answers.", "progress.view", scores, async (ctx, range) => results(ctx, false, await viewer(ctx), range)),
+  dataset("topic_accuracy", weakTopics, "progress.view", accuracy, async (ctx, range) => topicAccuracy(ctx, range, await viewer(ctx))),
   dataset("topics", "Your released topic marks.", "progress.view", topics, async (ctx, range) => results(ctx, true, await viewer(ctx), range)),
   dataset("fees", "Total is the course fee before payments. Paid is received less refunds. Balance is still unpaid, including future dues. Late means overdue. Dates filter the next upcoming instalment.", "statement.view",
     { batch: "text", total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date", overdue_since: "date" }, async ctx => {

@@ -4,6 +4,7 @@ import { todayIST } from "@/lib/money";
 import type { StudentContext } from "../../../access";
 import { branchCond } from "../../../scope";
 import { listTests, reviewAnswers, studentTests } from "../../../tests";
+import { execRows } from "../../../attendance";
 import type { ToolCtx } from "../tools";
 import type { Range, Row } from "./base";
 
@@ -97,6 +98,41 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
   return { marks, parts };
 }
 
+// Whether the saved response x to question q is right, as the marking does it.
+const answeredRight=sql`case when q.type='numeric' then
+  abs(replace(x.response->>'value',',','.')::float8-(q.answer->>'value')::float8)<=coalesce((q.answer->>'tolerance')::float8,0)+1e-9
+  else (q.answer->'options') @> (x.response->'options') and (x.response->'options') @> (q.answer->'options') end`;
+
+/** Below this many answers a percentage says little: for a whole batch, and for one learner. */
+const FEW_BATCH=20, FEW_STUDENT=5;
+
+// Accuracy per topic from released papers only, lowest first: how low it is now, not whether it fell.
+export async function topicAccuracy({db,scope,now}:ToolCtx,range:Range,child?:StudentContext):Promise<Row[]> {
+  const visible=(child ? (await studentTests(db,child,now)).filter(t=>t.state==="results")
+    : (await listTests(db,scope,now)).filter(t=>t.resultsPublished && t.phase==="closed"))
+    .filter(t=>!range.batchIds || range.batchIds.includes(t.batchId))
+    .filter(t=>(!range.from || todayIST(t.endsAt)>=range.from) && (!range.to || todayIST(t.endsAt)<=range.to));
+  const ids=child ? [child.studentId] : range.studentIds;
+  const learner=ids ? sql`s.name` : sql`'Whole batch'::text`;
+  const rows=execRows<{batch:string;student:string;subject:string;topic:string;answered:number;blank:number;correct:number;tests:number;date:string}>(
+    await db.execute(sql`select b.name batch,${learner} student,q.subject_name subject,coalesce(nullif(q.chapter,''),'General') topic,
+      count(x.response)::int answered,(count(*)-count(x.response))::int blank,
+      count(*) filter(where x.response is not null and ${answeredRight})::int correct,
+      count(distinct t.id)::int tests,max((t.ends_at at time zone 'Asia/Kolkata')::date)::text date
+      from attempts a join tests t on a.test_id=t.id and a.branch_id=t.branch_id
+      join students s on s.id=a.student_id and s.branch_id=a.branch_id join batches b on b.id=t.batch_id
+      join test_questions q on q.test_id=a.test_id
+      left join attempt_answers x on x.attempt_id=a.id and x.test_question_id=q.id
+      where a.submitted_at is not null and t.id in (select jsonb_array_elements_text(${JSON.stringify(visible.map(t=>t.id))}::jsonb)::uuid)
+      ${ids ? sql`and a.student_id in (select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)::uuid)` : sql``}
+      group by 1,2,3,4`));
+  const few=ids ? FEW_STUDENT : FEW_BATCH;
+  return rows.map(r=>({...r,accuracy:r.answered ? Math.round(1000*r.correct/r.answered)/10 : null,
+    note:!r.answered ? "Nobody answered it" : r.answered<few ? "Only "+r.answered+" answers, too few to be sure" :
+      r.blank>r.answered ? "Mostly left blank" : ""}))
+    .sort((a,b)=>(a.accuracy ?? 101)-(b.accuracy ?? 101) || b.answered-a.answered || a.topic.localeCompare(b.topic));
+}
+
 // For staff summaries, aggregate the same submitted attempts as examRows. syncAttempt
 // stores only cleanResponse values. A missing answer is skipped, never a negative mark.
 export async function scoreFacts({db,scope,now}:ToolCtx,range:Range,topics:boolean,ranked=true) {
@@ -126,9 +162,7 @@ export async function scoreFacts({db,scope,now}:ToolCtx,range:Range,topics:boole
     select a.student_id,a.student,a.test_id,a.test,a.batch,a.date,q.subject_name subject,coalesce(nullif(q.chapter,''),'General') topic,
       sum(q.marks)/100.0 maximum,
       sum(case when x.response is null then 0
-        when case when q.type='numeric' then
-          abs(replace(x.response->>'value',',','.')::float8-(q.answer->>'value')::float8)<=coalesce((q.answer->>'tolerance')::float8,0)+1e-9
-          else (q.answer->'options') @> (x.response->'options') and (x.response->'options') @> (q.answer->'options') end
+        when ${answeredRight}
         then q.marks else -q.negative end)/100.0 score
     from submitted a join test_questions q on q.test_id=a.test_id
     left join attempt_answers x on x.attempt_id=a.attempt_id and x.test_question_id=q.id

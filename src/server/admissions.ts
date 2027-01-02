@@ -105,11 +105,15 @@ export async function listRequests(db: DB, scope: Scope, opts: { status?: "pendi
   }));
 }
 
-export async function countPendingRequests(db: DB, scope: Scope): Promise<number> {
-  const [r] = await db
+export function pendingAdmissions(db: DB, scope: Scope) {
+  return db
     .select({ n: sql<number>`count(*)::int` })
     .from(registrationRequests)
     .where(and(eq(registrationRequests.status, "pending"), branchCond(scope, registrationRequests.branchId)));
+}
+
+export async function countPendingRequests(db: DB, scope: Scope): Promise<number> {
+  const [r] = await pendingAdmissions(db, scope);
   return r.n;
 }
 

@@ -581,3 +581,33 @@ it("keeps inactive people, dropped enrolments, India midnight and dual membershi
   expect(duesLabel(1, 2)).toBe("1 student across 2 fee accounts");
   expect(counts.count_distinct_student_id).toBeLessThan(Number(counts.count));
 });
+
+it("ranks weak topics by how low accuracy is now, agreeing with each learner's own answer review", async () => {
+  const family = await as(pilotAccounts[3].id), teacher = await as(teachers[0].id);
+  const child = await viewer(family);
+  const own = await read("topic_accuracy", {}, family);
+  // The same figures, counted the slow way from the reviews the learner sees.
+  const counted = new Map<string, { correct: number; answered: number; blank: number }>();
+  for (const t of (await read("results", { columns: ["test_id"], ref: "none" }, family)).rows) {
+    for (const q of (await studentResult(db, child, String(t.test_id), now))!.review) {
+      const key = q.chapter || "General", n = counted.get(key) ?? { correct: 0, answered: 0, blank: 0 };
+      n[q.verdict === "skipped" ? "blank" : "answered"]++;
+      if (q.verdict === "correct") n.correct++;
+      counted.set(key, n);
+    }
+  }
+  expect(own.rows.length).toBe(counted.size);
+  for (const r of own.rows) {
+    expect(r).toMatchObject(counted.get(String(r.topic))!);
+    if (Number(r.answered) && Number(r.answered) < 5) expect(r.note).toMatch(/too few/);
+  }
+  const accuracy = own.rows.map(r => r.accuracy ?? 101);
+  expect(accuracy).toEqual([...accuracy].sort((a, b) => Number(a) - Number(b)));
+  // Staff see the whole batch, and one named learner's figures match that learner's own.
+  const batch = String(own.rows[0].batch);
+  const all = await read("topic_accuracy", filter("batch", batch), teacher);
+  expect(all.rows.every(r => r.student === "Whole batch" && r.batch === batch)).toBe(true);
+  const one = await read("topic_accuracy", filter("student", child.name), teacher);
+  expect(one.rows.length).toBeGreaterThan(0);
+  for (const r of one.rows) expect(own.rows).toContainEqual(r);
+});
