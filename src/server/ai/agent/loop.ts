@@ -31,7 +31,7 @@ import { withoutSelfPraise } from "./self-check";
 import "./read-attachment";
 import "./projects/tool";
 import { makeFile } from "./make-file";
-import { REPAIR } from "./figures";
+import { REPAIR, replyClaims } from "./figures";
 import { withoutCardEcho, withoutCheckClaims } from "./claims";
 import { download } from "./documents/download";
 import { CHECK_MS, checkPrompt, outline, problems, readBack, writtenByModel, type Held } from "./documents/verify";
@@ -769,14 +769,18 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     }
     const tables = workResults.all();
     const unknown = toolCtx.offer || reported ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, said, calculations).unknown : [];
-    if (unknown.length) {
+    // What the reply says of the centre itself is held to the same rules as a file, even when nothing was read.
+    const claims = () => toolCtx.offer || reported || searched ? [] : replyClaims(final, { evidence: [...evidence, facts, verified.join(" ")].join("\n"),
+      tables, typed: said, computed: calculations, pages, names: ["Gaurav", ...branches.map(b => b.name)] });
+    const doubted = [...new Set([...unknown, ...claims().map(c => c.figure)])];
+    if (doubted.length) {
       // Only numeric facts and field names belong in the correction. Names stay in the masked tool messages.
       const figures = tables.map(r => ({
         ref: r.ref, count: r.rows.length, sums: Object.fromEntries(r.columns.filter(c => c.type === "rupees").map(c =>
           [c.key, r.rows.reduce((n, row) => n + Math.round(Number(row[c.key]) * 100), 0) / 100])),
       }));
       messages.push({ role: "assistant", content: wrapToolResult(final) }, {
-        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for every figure worked out from others, one call for each step in order, starting from recorded figures or the person's own. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
+        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + doubted.join(", ") : "Correct this answer once. Use calculate for every figure worked out from others, one call for each step in order, starting from recorded figures or the person's own. Otherwise replace unsupported figures or say which could not be verified: " + doubted.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
       });
       try {
         remainingTools = tools.filter(t => t.name === "calculate");
@@ -803,6 +807,9 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         final = corrected === final || !stats.length ? corrected
           : [corrected.startsWith("I couldn’t verify") ? "" : corrected, stats.slice(0, 4).map(s => s.label + " " + s.value).join(" · ")]
             .filter(Boolean).join("\n\n");
+        const left = claims();
+        if (left.length) final = left.reduce((reply, c) => reply.replace(c.sentence, ""), final).replace(/[ \t]{2,}/g, " ").trim() ||
+          "I couldn’t verify that figure from the records.";
       }
     }
     // Let the actual comparison stand on its own if the model starts with a conflicting verdict.

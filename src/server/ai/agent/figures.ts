@@ -79,7 +79,7 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
   const typed = typedFigures(inDigits(facts.typed).text);
   const { unknown } = checkNumbers(read.map(r => r.said.text).join("\n"), facts.evidence, facts.tables, typed, facts.computed, true);
   const refused: Refused[] = [], cited = new Set<string>();
-  const pages = facts.pages.map(p => { const text = inDigits(p.text).text; return { url: p.url, text, figures: new Set(figuresIn(text)), times: times(text) }; });
+  const pages = facts.pages.map(p => { const text = inDigits(p.text).text; return { url: p.url, figures: new Set(figuresIn(text)), times: times(text) }; });
   const known = new Set([...figuresIn(facts.evidence), ...figuresIn(typed), ...facts.computed]);
   const knownTimes = times(facts.evidence + "\n" + typed);
   for (const { piece, said } of read) {
@@ -88,11 +88,8 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
       const start = said.text.indexOf(sentence, from);
       from = start + sentence.length;
       const about = piece.context + " " + sentence, centre = aboutCentre(about, facts.names);
-      const whose = (page: { url: string; text: string }) => {
-        if (attributed.test(about)) return true;
-        if (offering.test(about)) return false;
-        return !boast.test(about) || (about.match(/\b[A-Z]{3,}\b/g) ?? []).some(name => page.text.includes(name));
-      };
+      // An exam's name on both sides proves nothing: a result or a rate from a page must say whose it is.
+      const whose = () => attributed.test(about) || !offering.test(about) && !boast.test(about);
       const refuse = (at: number, token: string) => refused.push({ figure: said.original(start + at, start + at + token.length),
         place: piece.place, sentence: said.original(start, from).trim(), piece });
       // Figures the general check found no source for.
@@ -104,7 +101,7 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
         if (!centre) {
           if (estimate.test(about) && !ownRecords.test(about)) continue;
           if (measure.test(sentence.slice(at + figure.length))) continue;
-          const page = pages.find(p => p.figures.has(value) && whose(p));
+          const page = pages.find(p => p.figures.has(value) && whose());
           if (page) { cited.add(page.url); continue; }
         }
         refuse(at, figure);
@@ -113,7 +110,7 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
       for (const m of small) {
         const value = Number(m[1] ?? m[2]);
         if (value >= 100 && !m[0].match(since) || known.has(value) || unknown.includes(String(value)) || value <= 12 && named.test(sentence.slice(0, m.index))) continue;
-        const page = !centre && pages.find(p => p.figures.has(value) && whose(p));
+        const page = !centre && pages.find(p => p.figures.has(value) && whose());
         if (page) { cited.add(page.url); continue; }
         refuse(m.index + m[0].indexOf(String(value)), String(value));
       }
@@ -123,13 +120,24 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
         // "7 to 8" as typed covers 7:00.
         const [hour, minutes] = time.split(":").map(Number);
         if (knownTimes.has(time) || !minutes && figuresIn(typed).some(n => n === hour || n === hour + 12)) continue;
-        const page = !centre && pages.find(p => p.times.has(time) && whose(p));
+        const page = !centre && pages.find(p => p.times.has(time) && whose());
         if (page) { cited.add(page.url); continue; }
         refuse(m.index, m[0]);
       }
     }
   }
   return { refused, cited: [...cited] };
+}
+
+// What a reply may not say of the centre without a source. Narrower than a file: "we get 450" in worked steps is not a claim.
+const replyClaim = /\b(?:fees?|selections?|selected|toppers?|pass (?:rate|percentage)|success rate|admissions?|seats?|discount|scholarship|phone|call us|batch(?:es)? (?:starts?|runs?|timings?)|class(?:es)? (?:starts?|runs?|timings?))\b|फ़ीस|फीस|चयन|सफलता|प्रवेश|सीट|शुल्क/i;
+/** The centre claims in a chat reply, by the same rules as a file. */
+export function replyClaims(reply: string, facts: Parameters<typeof refusedFigures>[1]) {
+  const piece: Piece = { place: "the reply", text: reply, context: "", set: () => {} };
+  return refusedFigures([piece], facts).refused.filter(({ sentence }) => {
+    const said = inDigits(sentence).text;
+    return aboutCentre(said, facts.names) && [replyClaim, ratio, smallClaim, since, classTime].some(p => new RegExp(p.source, p.flags.replace("g", "")).test(said));
+  });
 }
 
 /** Marks the message as meant for the model alone. */

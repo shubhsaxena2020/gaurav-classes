@@ -135,6 +135,23 @@ const cases: Case[] = [
   { name: "h typed time 24h", ok: true, said: "Class timing 17:00, make the notice", blocks: [p("Our class starts at 5:00 PM.")] },
   { name: "h typed words Hindi", ok: true, said: "फीस बारह हज़ार रुपये है", blocks: [p("हमारी फीस ₹12,000 है।")] },
   // A class, paper or room number is a name, and a typed hour may be written out as a clock time.
+  // Number words in Hinglish, and halves and quarters in Hindi.
+  { name: "w fee Hinglish words", ok: false, blocks: [p("SSC batch ki fees barah hazaar rupaye hai.")] },
+  { name: "w selections Hinglish words", ok: false, blocks: [p("Hamare paanch sau students select ho chuke hain.")] },
+  { name: "w students Hinglish bare", ok: false, blocks: [p("Hamare yahan pachas students padhte hain.")] },
+  { name: "w percent Hinglish words", ok: false, blocks: [p("Hamare sattasi pratishat bachche paas hote hain.")] },
+  { name: "w fee dedh lakh", ok: false, blocks: [p("हमारी फीस डेढ़ लाख रुपये है।")] },
+  { name: "w fee dhai hazaar", ok: false, blocks: [p("Hamari fees dhai hazaar hai.")] },
+  { name: "w fee sadhe", ok: false, blocks: [p("हमारी फीस साढ़े तीन हज़ार रुपये है।")] },
+  { name: "w typed Hinglish words", ok: true, said: "fees barah hazaar rupaye likho", blocks: [p("हमारी फीस ₹12,000 है।")] },
+  { name: "w typed dedh lakh", ok: true, said: "फीस डेढ़ लाख है", blocks: [p("हमारी फीस ₹1,50,000 है।")] },
+  { name: "w English do students", ok: true, blocks: [p("How do students prepare for our test? So sit down and revise with us.")] },
+  { name: "w Hinglish do", ok: true, blocks: [p("Students ko ye do baatein yaad rakhni chahiye.")] },
+  { name: "w English teen", ok: true, blocks: [p("Our teen students like the quiz.")] },
+  // A shared exam name does not make a page's figure the centre's.
+  { name: "a web rate beside SSC", ok: false, page: web, blocks: [p("SSC success rate: 92%.")] },
+  { name: "a web selections beside SSC", ok: false, page: web, blocks: [p("SSC selections: 1,500.")] },
+  { name: "a web rate attributed SSC", ok: true, page: web, blocks: [p("According to coaching institutes, the SSC success rate is 92%.")] },
   { name: "n class name", ok: true, blocks: [p("Our Class 10 students must bring their identity card.")] },
   { name: "n class Hindi", ok: true, blocks: [p("हमारे कक्षा 9 के छात्र समय पर आएँ।")] },
   { name: "n grade poster", ok: true, blocks: [p("Extra help for our Grade 12 students.")] },

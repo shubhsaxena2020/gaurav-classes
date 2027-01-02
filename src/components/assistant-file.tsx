@@ -40,7 +40,7 @@ export function DocumentCard({ initial, role, download }: {
         if (text) setPreview(text);
         else setError("No preview available. Try Download to check whether the file has expired.");
       } else if (task === "set") {
-        const r = await anotherSetAction(id);
+        const r = await anotherSetAction(id, !!file.answerKey);
         if ("error" in r) return setError(r.error);
         setExtra({ from: initial.href, file: r.card });
         setSchedule(false);
