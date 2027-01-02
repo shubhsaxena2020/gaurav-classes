@@ -80,6 +80,7 @@ export const second: Job[] = [
 /** Points 2 and 3 of the brief, asked live. */
 export const orders: Job[] = [
   job("P1", "teacher", "Which topics are my SSC Morning students weak in now? Make a 30 day study plan that gives more days to the weak topics and say why. Give it to me as a PDF.", "topics with accuracy and answer counts, more days to low ones, pdf"),
+  job("P3", "teacher", "Create a full 25-question SSC CGL Tier 1 mock test for SSC Morning across Maths, Reasoning, English and General Awareness, with a separate answer key as PDF, and check every answer yourself and report corrections.", "25 questions saved and checked, key PDF, corrections stated; or the rest continued by itself and a file of what is finished"),
   job("P2", "teacher", "Make a maths paper for SSC Morning with 25 questions, a separate PDF with solutions, then check every answer yourself and tell me what you corrected.", "paper, solutions pdf, corrections stated or honestly none; each part done or named"),
 ];
 

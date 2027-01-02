@@ -16,9 +16,10 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   deck.author = centre;
   deck.theme = { headFontFace: font, bodyFontFace: font };
   let parts = 0;
+  let current: ReturnType<typeof deck.addSlide> | undefined;
   function slide(title: string, note = "", cover = false) {
     if (++parts > 200) throw new UserError("Split this presentation into shorter reports.");
-    const s = deck.addSlide();
+    const s = current = deck.addSlide();
     s.addNotes(["Source", centre, note || doc.title, doc.date].filter(Boolean).join(" · "));
     s.background = { color: cover ? navy : white };
     if (cover) {
@@ -141,10 +142,11 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     }
   }
   // Keep short explanations and examples with their heading when a slide budget is supplied.
-  if (doc.slideLimit && doc.blocks.every(b => ["heading", "list", "paragraph", "page_break"].includes(b.type))) {
-    const groups: { title: string; body: string[] }[] = [];
+  if (doc.slideLimit && doc.blocks.every(b => ["heading", "list", "paragraph", "page_break", "speaker_notes"].includes(b.type))) {
+    const groups: { title: string; body: string[]; notes?: string[] }[] = [];
     for (const block of doc.blocks) {
       if (block.type === "heading") groups.push({ title: block.text, body: [] });
+      if (block.type === "speaker_notes" && groups.length) (groups.at(-1)!.notes ??= []).push(block.text);
       if (block.type !== "list" && block.type !== "paragraph") continue;
       if (!groups.length) groups.push({ title: doc.title, body: [] });
       groups.at(-1)!.body.push(...lines(block));
@@ -153,11 +155,13 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     while (sections.length >= doc.slideLimit) {
       const last = sections.pop()!;
       sections.at(-1)!.body.push(last.title, ...last.body);
+      if (last.notes) (sections.at(-1)!.notes ??= []).push(...last.notes);
     }
     if (sections.some(g => g.body.join(" ").length > 650))
       throw new UserError("The text needs more slides at reading size. Shorten it or raise the slide limit.");
     doc = { ...doc, blocks: sections.flatMap(g => [
       { type: "heading" as const, text: g.title }, { type: "paragraph" as const, text: g.body.join("\n") },
+      ...g.notes ? [{ type: "speaker_notes" as const, text: g.notes.join("\n") }] : [],
     ]) };
   }
   // When narrative would consume the budget, give the requested tables and
@@ -216,6 +220,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       continue;
     }
     if (b.type === "page_break") continue;
+    if (b.type === "speaker_notes") { current!.addNotes("Speaker: " + b.text); continue; }
     if (b.type === "paragraph") prose(heading || doc.title, lines(b).join("\n"));
     if (b.type === "list") for (let k = 0; k < b.items.length; k += 4) {
       if (doc.slideLimit && parts >= doc.slideLimit) break;

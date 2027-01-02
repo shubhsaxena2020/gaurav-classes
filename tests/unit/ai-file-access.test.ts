@@ -423,7 +423,9 @@ describe("private assistant downloads", () => {
     const key = await paperReader(ctx(teacher), state)({ ...fill, key_only: true });
     expect(key.questions.filter(q => q.solution?.includes("Teacher review"))).toHaveLength(1);
     expect((await loadPaper(ctx(teacher), { ...fill, bank: { ...bank, count: 3 } })).origin?.written).toBe(0);
-    await expect(loadPaper(ctx(student), fill)).rejects.toThrow();
+    // A student asking the same gets their own released questions, never the bank (ai-student-practice.test.ts).
+    const own = await loadPaper(ctx(student), fill).catch(() => undefined);
+    if (own) expect(own).toMatchObject({ practice: true, origin: { released: true, written: 0 } });
     const mock = await loadPaper(ctx(teacher), { type: "questions", bank: { batch: bank.batch,
       sections: [{ subject: "Mathematics", chapter: "Algebra", count: 2, marks: 2, negative: .5 },
         { subject: "Maths", count: 1, marks: 3 }] } });

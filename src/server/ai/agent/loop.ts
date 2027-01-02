@@ -26,7 +26,9 @@ import { checkPages, indianMoney, cleanLinks, numericColumns, recordClaim, rowBa
 import "./web";
 import "./web-research";
 import "./read-attachment";
-import "./make-file";
+import { makeFile } from "./make-file";
+import { download } from "./documents/download";
+import { CHECK_MS, checkPrompt, outline, problems, readBack, writtenByModel, type Held } from "./documents/verify";
 import { notDone, unsettled } from "./parts";
 import { carry } from "./carry";
 import { callKey, claimJob, deleteJobs, MAX_ACTIVE_MS, releaseJob, type JobState } from "./job";
@@ -357,6 +359,46 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const stopTexts: string[] = [];
   const refusals = new Set<string>();
   let failedChange = "";
+  /** The last thing a tool refused, said once if parts are left open. */
+  let refused: string | undefined;
+  /** What the last finished file still lacks against the order, and the files that check replaced. */
+  let fileFaults: string[] = [], unchecked = "", checks = 0;
+  const faulty: string[] = [];
+  /** Read the finished file back and compare it with the order. A file built wholly from records is not judged. */
+  async function inspect(result: string, args: string, produced: TurnCard[]) {
+    const file = produced.find(c => c.type === "file");
+    if (file?.type !== "file" || !writtenByModel(args)) return result;
+    let held: Held;
+    try {
+      const saved = await download(ctx.db, scope, file.href.split("/").pop()!, false);
+      if (!saved) return result;
+      held = await readBack(new Uint8Array(await saved.arrayBuffer()), file.format);
+    } catch (e) {
+      console.error("[ai-fail] feature=file_readback cause=" + (e as Error).message);
+      unchecked = file.name;
+      return result;
+    }
+    const inFile = outline(held);
+    let found: string[];
+    try {
+      const reply = await withStep(emit, "Checking the file against your order", () => callModel(mctx, "assistant", [
+        { role: "system", content: checkPrompt },
+        { role: "user", content: "ORDER:\n" + text + "\n\nFINISHED FILE (" + file.format + "):\n" + inFile },
+      ], { maxTokens: 600, timeoutMs: Math.max(1, Math.min(CHECK_MS, deadline - Date.now())) }));
+      found = problems(reply.content ?? "", held);
+    } catch (e) {
+      console.error("[ai-fail] feature=file_check cause=" + (e as Error).message);
+      unchecked = file.name;
+      return JSON.stringify({ ...JSON.parse(result), inFile });
+    }
+    unchecked = "";
+    // The remade file replaces the one that fell short.
+    for (let i = cards.length - 1; i >= 0; i--) { const c = cards[i]; if (c.type === "file" && faulty.includes(c.href)) cards.splice(i, 1); }
+    fileFaults = found;
+    if (!found.length) return JSON.stringify({ ...JSON.parse(result), inFile });
+    faulty.push(file.href);
+    return JSON.stringify({ made: "not what was asked", inFile, problems: found, instruction: checks++ ? "Do not make it again. Give the file and say exactly what is missing. Never say it is ready." : "Call make_file once more with the whole file, complete, fixing every problem. Do not say it is ready." });
+  }
   const evidence = [text, "Prior verified amounts and percentages: " + verified.join(" ")];
   let facts = "";
   let usedRecords = false, requestedLookup = false, searched = false;
@@ -535,13 +577,15 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const before = once ? job.state.ledger[once] : undefined;
         const waitsFor = name === "make_file" && job.room() && call.function.arguments.includes('"questions"')
           ? shortPapers(toolCtx.papers)[0] : undefined;
-        const result = before ? (produced.push(...before.cards), before.result)
+        let result = before ? (produced.push(...before.cards), before.result)
           : waitsFor ? JSON.stringify({ error: "The draft has " + waitsFor.have + " of " + waitsFor.asked + " questions. The rest are added before any file is made from it." })
             : await withStep(emit, labels[name] ?? "Checking the request", () =>
               runTool(toolCtx, remainingTools, call, produced, stopTexts, boundary), value => value.startsWith('{"error":'));
         if (once && !result.startsWith('{"error":')) job.state.ledger[once] = { result, cards: produced };
+        if (name === "make_file" && !result.startsWith('{"error":')) result = await inspect(result, call.function.arguments, produced);
         const error = result.startsWith('{"error":') ? JSON.parse(result).error : undefined;
         ctx.onToolResult?.(name, error);
+        if (error && name !== "order_parts") refused = error;
         if (error && tools.some(t => t.kind === "write" && t.name === name)) failedChange = error;
         const key = name + ":" + call.function.arguments + ":" + error;
         if (error && refusals.has(key)) {
@@ -550,7 +594,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           results[index] = JSON.stringify({ error, instruction: "Do not repeat this call. Use the permitted values in the error or answer with what you have and name the missing part. Respect access limits.", finished: workResults.all().map(r => r.ref), example });
         } else {
           if (error) refusals.add(key);
-          results[index] = result;
+          results[index] = error && name === "make_file" ? JSON.stringify({ error, instruction: "The file was not made. Call make_file again without what it refused. If it still cannot be made, write the whole content in your answer so the person has it. Never only say that it failed." }) : result;
         }
         for (const card of produced) stage({ type: "card", card });
         // Saved as soon as it exists, so a closed page or a failure loses nothing.
@@ -747,7 +791,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       const values = r.rows.length === 1 ? numbers.map(c => c.label + " " + display(r.rows[0][c.key], c.type)) : [];
       return r.title + " — " + (values.join(" · ") || r.rows.length + " matching records");
     });
-    if (!cards.length && !completed.length && !(job.room() && job.open())) return { text: [e.message, notDone(toolCtx.parts)].filter(Boolean).join("\n\n"), cards, offline: true, outcome: "offline" };
+    if (!cards.length && !completed.length && !(job.room() && job.open())) return { text: [e.message, notDone(toolCtx.parts, e.message)].filter(Boolean).join("\n\n"), cards, offline: true, outcome: "offline" };
     final = [...drafted.size ? drafted.values() : completed, e.message, ...(cards.length ? ["The finished parts are below."] : [])].join("\n");
   }
   ctx.signal?.throwIfAborted();
@@ -846,7 +890,12 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   final = displayDates(indianMoney(cleanLinks(hideRefs(final, text), links, text)));
   if (failedChange && !cards.length && /\b(?:ready|prepared|press confirm|saved successfully)\b/i.test(final))
     final = "No change was prepared. " + failedChange;
-  const filesReady = cards.flatMap(c => c.type === "file" && !final.includes(c.name) ? [c.name] : []);
+  // A file that fell short is never called ready, whatever the model wrote about it.
+  if (fileFaults.length && cards.some(c => c.type === "file")) {
+    final = "The file is attached, but it is not complete: " + fileFaults.join("; ") + ".";
+    for (const c of cards) if (c.type === "file" && !c.title.endsWith("Not complete")) c.title += " · Not complete";
+  } else if (unchecked) final = [final.replace(/\b(?:is|are) ready\b/gi, "is attached"), "I could not compare " + unchecked + " with your order. Open it before you use it."].filter(Boolean).join("\n\n");
+  const filesReady = fileFaults.length || unchecked ? [] : cards.flatMap(c => c.type === "file" && !final.includes(c.name) ? [c.name] : []);
   if (filesReady.length) {
     if (/^I couldn.t verify[^\n]*$/i.test(final)) final = "";
     final = [final, ...filesReady.map(name => "Ready to download — " + name)].filter(Boolean).join("\n\n");
@@ -859,10 +908,22 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   if (status === "waiting") {
     final = (offline ? (ourFault ? "A step failed in this app." : "The AI service did not answer.") + " What is finished is kept." : "Your order is not finished yet. What is ready is below.");
   } else {
+    // A paper that stays short still goes out as a file of what is finished, with its answers.
+    for (const paper of toolCtx.papers?.filter(p => p.testId && p.have && p.have < p.asked) ?? []) {
+      if (cards.some(c => c.type === "file")) break;
+      try {
+        const file = await makeFile(toolCtx, { format: "pdf", title: paper.title, blocks: [{ type: "questions", test: paper.testId, with_answers: true }] });
+        stage({ type: "card", card: file });
+        if ("answerKey" in file && file.answerKey) stage({ type: "card", card: file.answerKey });
+        final += "\n\nA PDF of the " + paper.have + " finished questions and their answers is attached.";
+      } catch (e) { console.error("[ai-fail] feature=partial_file cause=" + (e as Error).message); }
+    }
     explainShort(toolCtx.parts, toolCtx.papers, cards);
     const report = paperReport(toolCtx.papers);
     if (report) final += "\n\n" + report;
-    const missed = notDone(toolCtx.parts);
+    const missed = notDone(toolCtx.parts, offline ? undefined : refused);
+    // What was already read is shown, not asked for again.
+    if (missed && !cards.length) for (const r of workResults.all().filter(r => r.source.tool === "query_data")) stage({ type: "card", card: queryCard(r) });
     if (status === "limit") final += "\n\nThis order reached the limit of ten continuations or 25 minutes. Ask for what is left as a new order.";
     if (missed) final += "\n\n" + missed;
   }

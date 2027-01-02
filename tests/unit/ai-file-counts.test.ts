@@ -30,3 +30,17 @@ it("keeps groups and the records inside them apart", async () => {
 it("still counts the lines of a plain list", async () => {
   expect(await box("count", [batch, overdue], [{ batch: "A", sum_overdue: 1 }, { batch: "A", sum_overdue: 2 }, { batch: "B", sum_overdue: 3 }], {})).toBe(3);
 });
+
+it("refuses a box whose figure is nowhere in the summary it names", async () => {
+  await expect(box("count:count_distinct_student_id", [overdue, people], [{ sum_overdue: 152200, count_distinct_student_id: 31 }], { measures })).rejects.toThrow(/not a figure/);
+});
+
+it("draws only the ten asked for and says what is left out", async () => {
+  const results = new WorkResults();
+  const name = { key: "student", label: "Student", type: "text" };
+  results.add({ title: "Overdue", basis: "Current enrolments.", columns: [name, overdue], rows: Array.from({ length: 31 }, (_, i) => ({ student: "Pupil " + i, sum_overdue: 100 + i })), source: { tool: "query_data", args: { dataset: "fees" } } } as never);
+  const doc = await resolveSpec(fileSpec.parse({ format: "pdf", title: "Fees", blocks: [{ type: "chart", ref: results.all()[0].ref, kind: "bar", label: "student", values: ["sum_overdue"], top: 10 }] }), results, new Date("2027-01-02"), undefined as never);
+  const chart = doc.blocks[0] as { rows: unknown[][]; basis: string };
+  expect(chart.rows).toHaveLength(10);
+  expect(chart.basis).toContain("Top 10 of 31");
+});

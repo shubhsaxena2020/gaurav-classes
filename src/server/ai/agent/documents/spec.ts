@@ -77,6 +77,7 @@ export const fileSpec = z.strictObject({
         answer: z.enum(["A", "B", "C", "D"]), explanation: z.string().trim().max(600) })).min(1).max(50))
         .describe("A student's practice paper only: questions you write yourself on the topic (put the topic in bank.chapter and the total in bank.count). The file takes questions already released to the student first, fills the rest with these and puts the answers on a separate page.") }),
     z.strictObject({ type: z.literal("page_break") }),
+    z.strictObject({ type: z.literal("speaker_notes"), text: z.string().trim().min(1).max(1500) }).describe("PowerPoint only: what the presenter says on the slide made by the blocks just before this one"),
   ])).min(1).max(200),
 });
 export type Spec = z.infer<typeof fileSpec>;
@@ -201,6 +202,14 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
   return { label, unit: c.type, value };
 }
 
+/** The figure printed in a box over a one-line summary must be a figure of that line. */
+function checked(r: WorkResult, box: Stat) {
+  const { measures, group_by: groups } = r.source.args;
+  if (!Array.isArray(measures) || !measures.length || Array.isArray(groups) && groups.length || r.rows.length !== 1) return box;
+  const figures = r.columns.filter(c => numeric(c.type));
+  if (box.value == null || figures.some(c => Number(r.rows[0][c.key]) === Number(box.value))) return box;
+  throw new UserError(box.label + " would print " + box.value + ", which is not a figure in " + r.ref + ". Use " + figures.map(c => "sum:" + c.key).join(" or ") + ".");
+}
 export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?: Grid["kind"]): Grid {
   if (kind && internalId(columns[0])) throw new UserError("Choose a name or date for the chart labels.");
   columns = columns.filter(c => !internalId(c));
@@ -374,6 +383,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           const direction = b.sort?.direction === "asc" ? 1 : -1;
           rows = [...rows].sort((a, z) => compare(a[key], z[key]) * direction);
         }
+        let left = "";
         if (rows.length>limit) {
           const rest=rows.slice(limit);
           rows=rows.slice(0,limit);
@@ -388,15 +398,19 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             if(!classes) throw new UserError("No counted lessons for the remaining batches.");
             others[series[0].key]=Math.round(1000*(classes-absent)/classes)/10;
             rows.push(others);
+          }else if(b.top && additive && series.every(c=>sum(rest.map(row=>Number(row[c.key])||0),c.type)>5*Math.max(...rows.map(row=>Number(row[c.key])||0)))){
+            // A "top ten" beside one huge "Others" bar would be ten flat lines.
+            left="Top "+limit+" of "+(limit+rest.length)+". The other "+rest.length+" are not in the chart.";
           }else if(additive && series.every(c=>rest.every(row=>typeof row[c.key]==="number"))){
             for(const c of series) others[c.key]=sum(rest.map(row=>Number(row[c.key])),c.type);
             rows.push(others);
           }
         }
-        add({ ...grid({ ...r, rows }, columns, r.title, b.kind), ordered });
+        const drawn = grid({ ...r, rows }, columns, r.title, b.kind);
+        add({ ...drawn, ordered, basis: [left, drawn.basis].filter(Boolean).join(" ") });
         break;
       }
-      case "stats": add({ type: "stats", items: b.items.map(s => measure(get(s.ref), s)) }); break;
+      case "stats": add({ type: "stats", items: b.items.map(s => checked(get(s.ref), measure(get(s.ref), s))) }); break;
       case "person_report": {
         const r = get(b.ref);
         if (r.source.tool !== "person_report") throw new UserError("Look up this person with person_report first.");
@@ -429,6 +443,10 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
       case "heading":
         if (blocks.length || b.text !== spec.title) add(b);
         break;
+      case "speaker_notes":
+        if (spec.format !== "pptx") throw new UserError("Speaker notes belong to PowerPoint slides only.");
+        add(b);
+        break;
       default: add(b);
     }
   }
@@ -449,7 +467,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
 }
 
 export function lines(b: Extract<Block, { type: "heading" | "paragraph" | "list" }>) {
-  return b.type === "list" ? b.items.map(i => "•  " + i) : [b.text];
+  // An item that brings its own number or bullet gets no second one.
+  return b.type === "list" ? b.items.map(i => /^\s*(?:(?:Q\.?\s*)?\d{1,3}[.)]|[•\-–])\s/.test(i) ? i : "•  " + i) : [b.text];
 }
 export const labels = (g: Grid) => g.columns.map(c => c.label);
 export const cells = (g: Grid, row: Cell[]) => row.map((v, i) => display(v, g.columns[i].type));

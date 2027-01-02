@@ -26,8 +26,10 @@ registerTool(defineTool({
 
 export const unsettled = (parts: OrderPart[] = []) => parts.filter(p => !p.done && !p.reason);
 
-/** What the person is told about every part that was not done. */
-export function notDone(parts: OrderPart[] = []) {
-  const lines = parts.filter(p => !p.done).map(p => "- " + p.part + " — " + (p.reason ?? "I did not get to it in this answer. Ask for it again."));
+/** What the person is told about every part that was not done. A shared reason is said once, not on every line. */
+export function notDone(parts: OrderPart[] = [], why?: string) {
+  const left = parts.filter(p => !p.done);
+  const lines = left.map(p => "- " + p.part + (p.reason ? " — " + p.reason : ""));
+  if (left.some(p => !p.reason)) lines.push(why ? "Why: " + why : "I did not get to these in this answer. Ask for them again.");
   return lines.length ? "Not done:\n" + lines.join("\n") : "";
 }
