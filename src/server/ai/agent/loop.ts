@@ -901,7 +901,7 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
     case "error":
       return JSON.stringify({ error: prep.message });
     case "clarify":
-      if (prep.options?.length === 1 && tool.name !== "ask_user")
+      if (prep.options?.length === 1 && tool.name !== "ask_user" && tool.name !== "person_report")
         return JSON.stringify({ only_match: prep.options[0], instruction: "Use this single match and name it in the answer." });
       if (prep.options?.length) cards.push({ type: "choices", question: prep.question, options: prep.options });
       else ctx.question = prep.question;
