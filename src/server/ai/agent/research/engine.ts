@@ -253,7 +253,7 @@ async function recheck(d: Deps, claims: Claim[], docs: Map<string, Doc>) {
 
 /** A figure of another year does not answer a part that names its years. */
 export function partOf(parts: Part[], id: string, name: string) {
-  const years = (s: string) => s.match(/\b20\d\d\b/g) ?? [];
+  const years = (s: string): string[] => s.match(/\b20\d\d\b/g) ?? [];
   const named = years(name), wanted = years(parts.find(p => p.id === id)?.label ?? "");
   if (!named.length || !wanted.length || named.some(y => wanted.includes(y))) return id;
   return "other";
