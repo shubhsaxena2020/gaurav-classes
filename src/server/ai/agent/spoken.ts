@@ -12,11 +12,24 @@ const hi: Record<string, number> = Object.fromEntries(("शून्य एक �
   .split(" ").map((w, i) => [plain(w), i]));
 const scales: Record<string, number> = { hundred: 100, thousand: 1e3, lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, crore: 1e7, crores: 1e7, million: 1e6, dozen: 12,
   sau: 100, hazar: 1e3, hazaar: 1e3, hajar: 1e3, karod: 1e7, [plain("सौ")]: 100, [plain("हज़ार")]: 1e3, [plain("लाख")]: 1e5, [plain("करोड़")]: 1e7 };
-// Hindi in Roman letters, in its usual spellings. Not every number up to 99: the tens, the teens and the fives.
+// Hindi in Roman letters, in its usual spellings.
 const roman = (list: string) => Object.fromEntries(list.split(" ").flatMap(pair => { const [words, n] = pair.split("="); return words.split("/").map(w => [w, Number(n)]); }));
-const hinglish: Record<string, number> = roman("ek=1 paanch/panch=5 chhe=6 saat=7 aath=8 gyarah=11 barah=12 terah=13 chaudah=14 pandrah=15 solah=16 satrah=17 atharah=18 " +
-  "unnis=19 pachis/pachees/pacchis=25 paintis/paitis=35 chalis/chaalis=40 paintalis=45 pachas/pachaas=50 pachpan=55 sattar=70 pachattar/pachhattar=75 assi=80 pachasi=85 " +
-  "sattasi=87 nabbe=90 pachanve=95");
+const hinglish: Record<string, number> = roman("ek=1 paanch/panch=5 chhe=6 saat=7 aath=8 gyarah=11 barah=12 terah=13 chaudah=14 pandrah=15 solah=16 satrah=17 atharah=18 unnis=19 " +
+  "ikkis/ikkees/ikis=21 baees/baaees=22 teis/teees/teyis=23 chaubis/chobis/chaubees=24 pachis/pachees/pacchis/pachchis=25 chabbis/chhabbis/chhabbees=26 " +
+  "sattais/sattaees/sattaais=27 atthais/atthaais/athais=28 untis/unatis/untees=29 ikattis/ikatees/iktis=31 battis/battees=32 tentis/taintis/taitis/tetis=33 " +
+  "chautis/chautees/chauntis=34 paintis/paitis/paintees/paintis=35 chattis/chhattis/chattees=36 saintis/saintees/setis=37 adtis/adtees/artis=38 untalis/untaalis/untalees=39 " +
+  "chalis/chaalis/chalees/chaalees=40 iktalis/iktalees/iktaalis=41 bayalis/bayalees=42 tentalis/taintalis/tetalis=43 chawalis/chauvalis/chavalis=44 " +
+  "paintalis/paintalees=45 chiyalis/chhiyalis/chiyalees=46 saintalis/saintalees=47 adtalis/adtalees=48 unchas/unanchas/unnchas=49 pachas/pachaas=50 " +
+  "ikyavan/ikyawan/ikkyavan=51 bavan/bawan=52 tirpan/tirepan/trepan=53 chauvan/chauwan/chauban=54 pachpan/pachapan=55 chappan/chhappan=56 " +
+  "sattavan/satavan/sattawan=57 atthavan/athavan/atthawan=58 unsath/unsaath=59 iksath/iksaath=61 basath/baasath=62 tirsath/tirasath=63 chausath/chaunsath=64 " +
+  "painsath/paisath=65 chiyasath/chhiyasath=66 sadsath/sarsath/sadasath=67 adsath/arsath=68 unhattar=69 ikhattar/ikahattar=71 bahattar/bahatar=72 " +
+  "tihattar=73 chauhattar=74 pachattar/pachhattar=75 chihattar/chhihattar=76 satattar/sathattar=77 athattar/athhattar=78 unasi/unyasi/unaasi=79 " +
+  "ikyasi/ikyaasi=81 bayasi/bayaasi=82 tirasi/tiraasi=83 chaurasi/chauraasi=84 pachasi/pachaasi=85 chiyasi/chhiyasi=86 sattasi/sataasi=87 " +
+  "athasi/atthasi/athaasi=88 navasi/nawasi=89 nabbe/nabbay/nabbey=90 ikyanve/ikyanwe=91 banve/baanve/bayanve/banwe=92 tiranve/tiranwe=93 chauranve/chauranwe=94 " +
+  "pachanve/pachanwe/pichanve=95 chiyanve/chhiyanve=96 sattanve/sattaanve=97 atthanve/athanve/atthaanve=98 ninyanve/ninyanwe/ninanve/ninnyanve=99");
+// Also a surname, a name or a place ("Abdul Sattar", "Assi ghat"): read only before a scale or a thing that is counted.
+const alsoNames: Record<string, number> = roman("bais=22 sattar=70 assi/assee=80");
+const counted = /^(?:rupaye|rupay|rupaiye|rupees?|students?|bachche|bacche|bachchon|seats?|saal|pratishat|percent|shikshak|teachers?)$/;
 // These are also English or other Hindi words ("how do students", "saath" meaning with), so they count only beside a thousand, lakh or crore.
 const shared: Record<string, number> = roman("do=2 teen=3 char/chaar=4 che=6 nau=9 das=10 bara=12 bees=20 tees=30 saath=60 so=100");
 // Halves and quarters: डेढ़ and ढाई are numbers, सवा, साढ़े and पौने move the number after them.
@@ -42,7 +55,7 @@ export function inDigits(source: string) {
   const beforeScale = (i: number): boolean => joined(i) && (scales[words[i + 1].w] >= 100 || words[i + 1].w in shared && beforeScale(i + 1));
   for (const [i, { w, from, to }] of words.entries()) {
     if (run && !/^[\s-]*$/.test(text.slice(run.to, from))) close();
-    const n = numberWord(w) ?? (w in shared && beforeScale(i) ? shared[w] : undefined), scale = scales[w];
+    const n = numberWord(w) ?? (w in shared && beforeScale(i) ? shared[w] : w in alsoNames && (beforeScale(i) || joined(i) && counted.test(words[i + 1].w)) ? alsoNames[w] : undefined), scale = scales[w];
     const move = joined(i) && (numberWord(words[i + 1].w) !== undefined || scales[words[i + 1].w] !== undefined) ? moves[w] : undefined;
     if (n !== undefined || scale !== undefined || move !== undefined) {
       // "सौ" alone is a hundred; "a thousand thanks" is not a figure.
