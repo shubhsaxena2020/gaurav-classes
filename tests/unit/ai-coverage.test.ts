@@ -61,6 +61,7 @@ screen("generateMcqAction approveDraftAction rejectDraftAction","/tests/ai · le
 screen("loadSection","/dashboard, /portal · loads the lower part of the same page");
 screen("saveProgressAction","/learn · measured playback position");
 screen("draftLesson","/classes · live lesson controls");
+screen("cancelLiveClassAction","/classes · open the planned class and confirm the cancellation");
 screen("askStudy decideCard","/study · guided lesson or personal decision on a card");
 screen("uploadImportAction confirmImportAction cancelImportAction advanceImportAction","/imports · review files, columns and import jobs");
 screen("requestAdmissionAction","/register · public application and consent");
