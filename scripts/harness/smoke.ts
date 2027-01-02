@@ -53,4 +53,3 @@ async function main() {
   console.log("PASS", count, "students,", parsed.size, "bytes", Date.now() - first, "ms");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
-
