@@ -7,7 +7,7 @@ import { execRows } from "../../../attendance";
 import { staffLibraries } from "../../../content";
 import { syllabusBySubject } from "../../../dashboards";
 import { isHomeworkClosed, listStaffHomework } from "../../../homework";
-import { examRows } from "./scores";
+import { examRows, topicAccuracy } from "./scores";
 import { occurrencesForBatches, MAX_WINDOW_DAYS } from "../../../occurrences";
 import { calendarPreview } from "../calendar";
 import { branchCond, inScope } from "../../../scope";
@@ -50,6 +50,8 @@ const exam = { test_id: "text", test: "text", batch: "text", date: "date" } as c
 const pupil = { student: "text", student_id: "text" } as const;
 export const scores = { ...exam, duration_minutes: "number", questions: "number", correct:"number", wrong:"number", skipped:"number", score: "number", maximum: "number", rank: "number", batch_average: "number", participants: "number" } as const;
 export const topics = { ...exam, subject: "text", topic: "text", score: "number", maximum: "number" } as const;
+export const accuracy = { batch: "text", student: "text", subject: "text", topic: "text", accuracy: "percent", correct: "number", answered: "number", blank: "number", tests: "number", date: "date", note: "text" } as const;
+export const weakTopics = "Weak and strong topics as they stand now: accuracy per topic (right of the answers given) from released tests, lowest first, with the number of answers behind each. Filter by batch or student. Use this for weak topics and study plans: give the lowest topics more days, say why with the figures, and say when the answers are few.";
 export async function results(ctx: ToolCtx, byTopic: boolean, child?: StudentContext, range: Range = {}) {
   const data = await examRows(ctx, range, child, byTopic);
   return byTopic ? data.parts : data.marks;
@@ -147,6 +149,7 @@ export const learning = [
       teacher_id: byId.get(t.id)?.teacher_id ?? null, status: t.phase, questions: t.questions, submitted: t.submitted, duration_minutes:t.durationMin, in_progress:t.inProgress, results_status:t.resultsPublished?"published":"held" }));
   }),
   dataset("test_results", "Submitted tests with rank and average. Correct, wrong and skipped counts only for released results.", "tests.manage", { ...pupil, ...scores }, (ctx, range) => results(ctx, false, undefined, range)),
+  dataset("topic_accuracy", weakTopics, "tests.manage", accuracy, (ctx, range) => topicAccuracy(ctx, range)),
   dataset("topics", "Marks by topic, student and test.", "tests.manage", { ...pupil, ...topics }, (ctx, range) => results(ctx, true, undefined, range)),
   dataset("timetable", "Regular weekly classes. Filter by weekday and use row_count for that day.", "timetable.view", weekly, async ({ db, scope }) =>
     (await listSlots(db, scope)).filter(s=>scope.role!=="teacher" || s.teacherId===scope.userId).map(s => ({ ...slot(s), weekday: WEEKDAYS[s.weekday - 1] }))),
