@@ -519,6 +519,7 @@ export const allTools = (): ToolDefn[] => [...BASE_TOOLS, ...extra].filter(t => 
 /** Only the tools this role may use. A teacher is never even shown the fee tools. */
 export const toolsFor = (role: string): ToolDefn[] => [...BASE_TOOLS, ...extra].filter(t => !t.hidden || t.kind === "write")
   .filter(t => can(role as never, t.perm))
+  .filter(t => t.name !== "start_project" || role !== "branch_admin")
   .filter(t => !["parent", "student"].includes(role) || t.name !== "timetable")
   .map(t => t.forRole ? { ...t, description: t.forRole(role as never) } : t);
 export const toolByName = (name: string) => [...BASE_TOOLS, ...extra].find(t => t.name === name);
