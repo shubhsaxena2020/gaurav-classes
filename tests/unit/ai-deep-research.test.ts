@@ -6,7 +6,7 @@ import { students } from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { deepResearch } from "@/server/ai/agent/deep-research";
 import { fromSearch } from "@/server/ai/agent/research/engine";
-import { hitsIn, resetWebSearch, webSearch } from "@/server/ai/agent/research/web";
+import { hitsIn, resetWebSearch, webSearch, webCopy } from "@/server/ai/agent/research/web";
 import { fileRequest } from "@/server/ai/agent/documents/spec";
 import "@/server/ai/agent/make-file";
 import { toolByName } from "@/server/ai/agent/tools";
@@ -145,6 +145,24 @@ it("reads the search service's reply, asks again when busy, caches, and then lea
     expect(await webSearch("IBPS PO notice", signal)).toBeNull();
     expect(await webSearch("RRB NTPC notice", signal)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(5);
+  } finally { vi.unstubAllGlobals(); resetWebSearch(); }
+});
+
+it("treats a rate-limit notice as busy, not as an empty result, and one unreadable page does not stop the search", async () => {
+  const reply = (result: object) => new Response("data: " + JSON.stringify({ result }) + "\n\n");
+  const limited = () => reply({ _meta: { "ai.exa/rateLimited": true }, content: [{ type: "text", text: "You've hit the free rate limit." }] });
+  resetWebSearch({ gap: 1, retry: 1 });
+  const replies = [limited(), answer(block("https://ssc.gov.in/n.pdf", "Notice")), reply({ isError: true, content: [{ type: "text", text: "CRAWL_TIMEOUT" }] }),
+    answer(block("https://ssc.gov.in/m.pdf", "Other")), limited(), limited(), limited()];
+  vi.stubGlobal("fetch", vi.fn(async () => replies.shift()!));
+  try {
+    const signal = AbortSignal.timeout(5000);
+    expect(await webSearch("SSC CGL notice", signal)).toHaveLength(1);
+    expect(await webCopy("https://upsssc.gov.in/x", signal)).toBeNull();
+    expect(await webSearch("SSC GD notice", signal)).toHaveLength(1);
+    expect(await webSearch("SSC JE notice", signal)).toBeNull();
+    expect(await webSearch("SSC MTS notice", signal)).toBeNull();
+    expect(replies).toHaveLength(0);
   } finally { vi.unstubAllGlobals(); resetWebSearch(); }
 });
 

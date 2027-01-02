@@ -46,15 +46,19 @@ function call(name: string, args: Record<string, unknown>, signal: AbortSignal) 
         headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "User-Agent": "GauravClassesResearch/1" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
       // The public allowance is short-window: a second, longer wait usually gets through.
-      if (response.status === 429 && attempt < 2) {
-        await response.body?.cancel();
+      const raw = response.ok ? (await response.text()).slice(0, 400_000) : (await response.body?.cancel(), "");
+      const line = raw.split("\n").find(l => l.startsWith("data:"));
+      const result = raw ? (JSON.parse(line ? line.slice(5) : raw) as {
+        result?: { isError?: boolean; _meta?: Record<string, unknown>; content?: { text?: string }[] } }).result : undefined;
+      // The service says "slow down" either as HTTP 429 or as an ordinary reply marked rate limited.
+      if (response.status === 429 || result?._meta?.["ai.exa/rateLimited"]) {
+        if (attempt === 2) break;
         await wait(pace.retry * (attempt * 2 + 1), signal);
         continue;
       }
-      const raw = response.ok ? (await response.text()).slice(0, 400_000) : (await response.body?.cancel(), "");
-      const line = raw.split("\n").find(l => l.startsWith("data:"));
-      const result = raw ? (JSON.parse(line ? line.slice(5) : raw) as { result?: { isError?: boolean; content?: { text?: string }[] } }).result : undefined;
-      if (!result || result.isError) break;
+      // One page its crawler could not get is not a refusal: the search stays in use.
+      if (result?.isError) return null;
+      if (!result) break;
       return (result.content ?? []).map(c => c.text ?? "").join("\n");
     }
     // Refused: leave the service alone for a while and work from the official lists.
